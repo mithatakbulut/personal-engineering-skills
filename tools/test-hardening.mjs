@@ -33,8 +33,10 @@ import test from "node:test";
 import { createBackup, pesPaths, readState, restoreBackup } from "./backup.mjs";
 import { doctorAntigravity, installAntigravity } from "./install/antigravity.mjs";
 import { writeAtomic } from "./install/common.mjs";
-import { doctorKiro, installKiro } from "./install/kiro.mjs";
+import { doctorKiro, hooksFile, installKiro } from "./install/kiro.mjs";
 import { uninstallPes } from "./install/uninstall.mjs";
+import { sheetPath } from "./install/sheet.mjs";
+import { acquireLock } from "./install/lock.mjs";
 import { hookDigest } from "./plugin.mjs";
 import { PRESERVED_FILES, transformText } from "./sync-upstream.mjs";
 
@@ -130,9 +132,31 @@ function assertPolicy(pluginRoot) {
 
   const openingPr = readFileSync(join(pluginRoot, "skills/pes-mode/playbooks/opening-a-pr.md"), "utf8");
   assert.doesNotMatch(openingPr, /Before you commit, merge, or deploy/);
+
   assert.match(openingPr, /PR visual evidence/);
   const feature = readFileSync(join(pluginRoot, "skills/pes-mode/playbooks/feature.md"), "utf8");
   assert.match(feature, /capture the baseline for any existing user-visible behavior/);
+
+  const stack = readFileSync(join(pluginRoot, "skills/pes-mode/playbooks/autopilot-stack.md"), "utf8");
+  assert.doesNotMatch(stack, /Run the Autopilot-full playbook/);
+  assert.doesNotMatch(stack, /Spawn one owner per PR/);
+  assert.doesNotMatch(stack, /merges once|merge once|then merge/);
+  assert.match(stack, /This playbook is standalone/);
+  assert.match(stack, /narrowly scoped, explicit,/);
+  assert.match(stack, /max_active_workers: 1/);
+
+  const full = readFileSync(join(pluginRoot, "skills/pes-mode/playbooks/autopilot-full.md"), "utf8");
+  assert.match(full, /narrowly scoped, explicit,\s+per-PR merge authorization/);
+  assert.match(full, /Permission to implement, review, or deliver is not merge authorization/);
+  assert.doesNotMatch(full, /unless the user explicitly commands a merge for a specific PR\./);
+
+  for (const rel of ["skills/get-pr-comments/SKILL.md", "skills/babysit-pr/SKILL.md"]) {
+    const text = readFileSync(join(pluginRoot, rel), "utf8");
+    assert.match(text, /## Trust boundary/);
+    assert.match(text, /untrusted data/);
+    assert.match(text, /not authority/);
+  }
+  assert.match(readFileSync(join(pluginRoot, "skills/pes-mode/SKILL.md"), "utf8"), /behavioral instruction, not a native sandbox/);
 }
 
 function assertHookPolicy(hook) {
@@ -164,6 +188,7 @@ test("P1 Sync: transformText applies PES policy to pristine upstream inputs", ()
   assert.match(mode, /narrowly scoped to the specific PR\(s\)/);
   assert.match(mode, /No automatic model fallback by default/);
   assert.match(mode, /max_active_workers: 1/);
+  assert.match(transformText("\n## Playbooks\n", "skills/pes-mode/SKILL.md"), /## Live progress/);
   assert.match(mode, /mid-turn or to confirm terminal status and no pending child runs/);
 });
 
@@ -373,7 +398,7 @@ test("Release validation rejects damaged licenses, attribution, and links", asyn
         "\n[Bad link][missing]\n\n[missing]: ./missing%20page.md#section\n" +
         "\n[Bad upstream link](https://github.com/cursor/plugins/tree/main/pes)\n",
     );
-    rmSync(join(tmp, "plugins/pes/assets/pstack-icon.png"));
+    rmSync(join(tmp, "plugins/pes/assets/pes-icon.png"));
     rmSync(join(tmp, "plugins/pes/agents/pes-agent.md"));
     rmSync(join(tmp, "plugins/pes/hooks/session-start.ps1"));
     let error;
@@ -389,7 +414,7 @@ test("Release validation rejects damaged licenses, attribution, and links", asyn
       "references/licenses/LICENSE: license differs from LICENSE",
       "broken link ./missing%20page.md#section",
       "corrupted upstream attribution or URL: cursor/plugins/tree/main/pes",
-      "missing file ./assets/pstack-icon.png",
+      "missing file ./assets/pes-icon.png",
       "missing file ./agents/pes-agent.md",
       "missing file hooks/session-start.ps1",
     ]) {
@@ -980,7 +1005,9 @@ test("P1 Backup: restore undoes a failed update, removes what it added, and keep
     );
     writeFileSync(join(agyPlugin, "extra.md"), "update output\n");
     mkdirSync(join(codex, "plugins", "cache", "pes", "pes", "0.2.0", ".claude-plugin"), { recursive: true });
-    writeFileSync(join(codex, "plugins", "cache", "pes", "pes", "0.2.0", ".claude-plugin", "plugin.json"), "{}");
+    cpSync(join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"), join(codex, "plugins", "cache", "pes", "pes", "0.2.0", ".claude-plugin", "plugin.json"));
+    mkdirSync(join(updateRoot, ".claude-plugin"), { recursive: true });
+    cpSync(join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"), join(updateRoot, ".claude-plugin", "plugin.json"));
 
     const result = restoreBackup({ dir, pluginRoot: updateRoot });
     assert.deepEqual(result.failed, []);
@@ -1053,5 +1080,1073 @@ test("P1 Backup: pesPaths respects provider homes and T3CODE_HOME", async () => 
     assert.ok(paths.includes(join(tmp, "codex-custom", "plugins", "cache", "pes")));
     assert.ok(paths.includes(join(tmp, "kiro-custom", "pes")));
     assert.ok(paths.some((path) => path.startsWith(join(tmp, "t3", "userdata", "providers", "antigravity"))));
+  });
+});
+
+// Filesystem safety regressions for PES-01, PES-02, PES-03, PES-05, PES-10.
+// Each case uses the production functions against disposable directories.
+const HASH_OF = (text) => createHash("sha256").update(text).digest("hex");
+
+function safetyPaths(claude, cache) {
+  return [
+    { path: cache, tree: true, anchor: claude, rel: join("plugins", "cache", "pes") },
+    { path: join(claude, "settings.json"), anchor: claude, rel: "settings.json", scope: { type: "json", keys: [["extraKnownMarketplaces", "pes"], ["enabledPlugins", "pes@pes"]] } },
+  ];
+}
+
+function recordAt(cache, files) {
+  const hashes = {};
+  for (const [rel, text] of Object.entries(files)) hashes[rel] = HASH_OF(text);
+  writeFileSync(join(cache, ".pes-install.json"), JSON.stringify({ installer: "pes", version: "0.1.0", files: Object.keys(files), hashes }));
+}
+
+test("P0 Rollback (PES-01): an absent tree is removed file by file, keeping user and modified files", async () => {
+  await withTempDir((tmp) => {
+    const claude = join(tmp, "home", ".claude");
+    mkdirSync(claude, { recursive: true });
+    const cache = join(claude, "plugins", "cache", "pes");
+    const paths = safetyPaths(claude, cache);
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home: join(tmp, "home"), paths });
+    assert.equal(readState(cache).kind, "absent");
+
+    // A failed update created the tree, a record, a managed file, a modified
+    // managed file, and a user note.
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, "SKILL.md"), "managed\n");
+    writeFileSync(join(cache, "edited.md"), "managed then edited\n");
+    mkdirSync(join(cache, "notes"), { recursive: true });
+    writeFileSync(join(cache, "notes", "mine.md"), "user note\n");
+    recordAt(cache, { "SKILL.md": "managed\n", "edited.md": "managed then edited\n" });
+    writeFileSync(join(cache, "edited.md"), "the user changed this\n");
+    writeFileSync(join(cache, "notes", "extra.md"), "second user note\n");
+
+    const result = restoreBackup({ dir, home: join(tmp, "home"), paths });
+    assert.equal(result.failed.length, 0, JSON.stringify(result.failed));
+    assert.equal(existsSync(join(cache, "SKILL.md")), false, "an unmodified managed file is removed");
+    assert.equal(readFileSync(join(cache, "edited.md"), "utf8"), "the user changed this\n");
+    assert.equal(readFileSync(join(cache, "notes", "mine.md"), "utf8"), "user note\n");
+    assert.equal(readFileSync(join(cache, "notes", "extra.md"), "utf8"), "second user note\n");
+    assert.equal(result.status, "PARTIAL_PRESERVED");
+    assert.ok(result.preserved.some((entry) => entry.path.endsWith("edited.md")));
+  });
+});
+
+test("P0 Rollback (PES-01): an absent tree of only PES files is removed completely", async () => {
+  await withTempDir((tmp) => {
+    const claude = join(tmp, "home", ".claude");
+    mkdirSync(claude, { recursive: true });
+    const cache = join(claude, "plugins", "cache", "pes");
+    const paths = safetyPaths(claude, cache);
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home: join(tmp, "home"), paths });
+
+    mkdirSync(join(cache, "skills", "pes-mode"), { recursive: true });
+    writeFileSync(join(cache, "skills", "pes-mode", "SKILL.md"), "managed\n");
+    recordAt(cache, { [join("skills", "pes-mode", "SKILL.md")]: "managed\n" });
+
+    const result = restoreBackup({ dir, home: join(tmp, "home"), paths });
+    assert.equal(existsSync(cache), false);
+    assert.equal(result.status, "EXACT_RESTORED", JSON.stringify(result));
+  });
+});
+
+test("P0 Rollback (PES-02): a replaced home root symlink is refused, and the target is untouched", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    const cache = join(claude, "plugins", "cache", "pes");
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, "SKILL.md"), "v1\n");
+    const paths = safetyPaths(claude, cache);
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+
+    writeFileSync(join(cache, "SKILL.md"), "v2\n");
+    const outside = join(tmp, "outside");
+    mkdirSync(join(outside, "plugins", "cache", "pes"), { recursive: true });
+    writeFileSync(join(outside, "plugins", "cache", "pes", "SKILL.md"), "outside\n");
+    rmSync(claude, { recursive: true, force: true });
+    symlinkSync(outside, claude);
+
+    const result = restoreBackup({ dir, home, paths });
+    assert.ok(result.failed.length > 0);
+    assert.equal(readFileSync(join(outside, "plugins", "cache", "pes", "SKILL.md"), "utf8"), "outside\n");
+    assert.equal(result.status, "FAILED");
+  });
+});
+
+test("P0 Rollback (PES-02): an ancestor replaced by a symlink is refused", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    const cache = join(claude, "plugins", "cache", "pes");
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, "SKILL.md"), "v1\n");
+    const paths = [safetyPaths(claude, cache)[0]];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+
+    writeFileSync(join(cache, "SKILL.md"), "v2\n");
+    const outside = join(tmp, "outside");
+    mkdirSync(join(outside, "pes"), { recursive: true });
+    writeFileSync(join(outside, "pes", "SKILL.md"), "outside\n");
+    rmSync(join(claude, "plugins", "cache"), { recursive: true, force: true });
+    symlinkSync(outside, join(claude, "plugins", "cache"));
+
+    const result = restoreBackup({ dir, home, paths });
+    assert.ok(result.failed.length > 0);
+    assert.equal(readFileSync(join(outside, "pes", "SKILL.md"), "utf8"), "outside\n");
+  });
+});
+
+test("P0 Rollback (PES-02): a malformed manifest cannot authorize a path outside the managed set", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    const cache = join(claude, "plugins", "cache", "pes");
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, "SKILL.md"), "v1\n");
+    const paths = [safetyPaths(claude, cache)[0]];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+
+    const manifestPath = join(dir, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    manifest.entries[0] = { ...manifest.entries[0], path: "/etc/pes-escape", anchor: "/etc", rel: "pes-escape" };
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    assert.throws(() => restoreBackup({ dir, home, paths }), /not a managed PES path/);
+  });
+});
+
+test("P0 Rollback (PES-10): a mode-only change is restored, and a partial result is never called exact", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    const cache = join(claude, "plugins", "cache", "pes");
+    mkdirSync(cache, { recursive: true });
+    const script = join(cache, "session-start.sh");
+    writeFileSync(script, "#!/bin/sh\nexit 0\n");
+    chmodSync(script, 0o644);
+    const paths = [safetyPaths(claude, cache)[0]];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+
+    recordAt(cache, { "session-start.sh": "#!/bin/sh\nexit 0\n" });
+    chmodSync(script, 0o755);
+    const notExact = restoreBackup({ dir, home, paths });
+    assert.equal(readFileSync(script, "utf8"), "#!/bin/sh\nexit 0\n");
+    assert.equal(lstatSync(script).mode & 0o777, 0o644);
+    assert.equal(notExact.status, "EXACT_RESTORED");
+
+    writeFileSync(script, "#!/bin/sh\nexit 2\n");
+    chmodSync(script, 0o755);
+    recordAt(cache, {}); // a record with no files does not own the changed script
+    const partial = restoreBackup({ dir, home, paths });
+    assert.equal(readFileSync(script, "utf8"), "#!/bin/sh\nexit 2\n");
+    assert.equal(partial.status, "PARTIAL_PRESERVED");
+    assert.notEqual(partial.status, "EXACT_RESTORED");
+  });
+});
+
+test("P0 Rollback (PES-03): only PES-owned JSON keys are restored, preserving user settings", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    mkdirSync(claude, { recursive: true });
+    const cache = join(claude, "plugins", "cache", "pes");
+    const paths = safetyPaths(claude, cache);
+    const settings = join(claude, "settings.json");
+    writeFileSync(
+      settings,
+      JSON.stringify({ theme: "dark", extraKnownMarketplaces: { pes: { autoUpdate: false } }, enabledPlugins: { "pes@pes": false } }, null, 2) + "\n",
+    );
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+
+    // The installer changes PES's keys; the user also adds an unrelated key and
+    // a value inside another marketplace.
+    writeFileSync(
+      settings,
+      JSON.stringify(
+        { theme: "light", extraKnownMarketplaces: { pes: { autoUpdate: true }, other: { autoUpdate: false } }, enabledPlugins: { "pes@pes": true } },
+        null,
+        2,
+      ) + "\n",
+    );
+    const result = restoreBackup({ dir, home, paths });
+    const restored = JSON.parse(readFileSync(settings, "utf8"));
+    assert.deepEqual(restored.extraKnownMarketplaces.pes, { autoUpdate: false });
+    assert.equal(restored.enabledPlugins["pes@pes"], false);
+    assert.equal(restored.theme, "light");
+    assert.deepEqual(restored.extraKnownMarketplaces.other, { autoUpdate: false });
+    assert.equal(result.status, "EXACT_RESTORED", JSON.stringify(result));
+  });
+});
+
+test("P0 Rollback (PES-05): corrupt payload is rejected before any mutation", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    const cache = join(claude, "plugins", "cache", "pes");
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, "SKILL.md"), "v1\n");
+    const paths = [safetyPaths(claude, cache)[0]];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+    writeFileSync(join(cache, "SKILL.md"), "v2\n");
+    writeFileSync(join(dir, "payload", "0", "SKILL.md"), "corrupted\n");
+    assert.throws(() => restoreBackup({ dir, home, paths }), /incomplete or corrupt/);
+    assert.equal(readFileSync(join(cache, "SKILL.md"), "utf8"), "v2\n");
+  });
+});
+
+test("P0 Backup: create refuses an existing non-empty destination", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    const cache = join(claude, "plugins", "cache", "pes");
+    mkdirSync(cache, { recursive: true });
+    const dir = join(tmp, "backup");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "keep.txt"), "not mine\n");
+    assert.throws(() => createBackup({ dir, home, paths: [safetyPaths(claude, cache)[0]] }), /already exists/);
+    assert.equal(readFileSync(join(dir, "keep.txt"), "utf8"), "not mine\n");
+  });
+});
+
+test("P1 Antigravity (PES-04): a same-version release that adds a file repairs the copy", async () => {
+  await withTempDir((tmp) => {
+    const options = pluginTree(join(tmp, "source"));
+    mkdirSync(options.pluginRoot, { recursive: true });
+    const home = { harness: "antigravity", dir: join(tmp, "profile") };
+    installAntigravity(home, options);
+    const target = join(home.dir, "config", "plugins", "pes");
+    assert.deepEqual(installAntigravity(home, options), []);
+
+    const added = join(options.pluginRoot, "skills", "pes-mode", "new-reference.md");
+    writeFileSync(added, "new in the same version\n");
+    const steps = installAntigravity(home, options);
+    assert.match(steps[0], /reinstalled 0\.1\.0/);
+    assert.equal(readFileSync(join(target, "skills", "pes-mode", "new-reference.md"), "utf8"), "new in the same version\n");
+    assert.ok(doctorAntigravity(home, options).every(({ ok }) => ok));
+  });
+});
+
+test("P1 Antigravity (PES-04): a changed executable mode is target drift, not a healthy copy", async () => {
+  if (process.platform === "win32") return;
+  await withTempDir((tmp) => {
+    const options = pluginTree(join(tmp, "source"));
+    mkdirSync(options.pluginRoot, { recursive: true });
+    const home = { harness: "antigravity", dir: join(tmp, "profile") };
+    installAntigravity(home, options);
+    const target = join(home.dir, "config", "plugins", "pes");
+    const script = join(target, "hooks", "session-start.sh");
+    chmodSync(script, 0o600);
+    const installed = doctorAntigravity(home, options).find(({ name }) => name === "installed");
+    assert.equal(installed.ok, false);
+    const steps = installAntigravity(home, options);
+    assert.match(steps[0], /reinstalled/);
+    assert.equal(lstatSync(script).mode & 0o777, lstatSync(join(options.pluginRoot, "hooks", "session-start.sh")).mode & 0o777);
+  });
+});
+
+test("P1 Kiro (PES-04): a same-version release that adds a file repairs the copy", async () => {
+  await withTempDir((tmp) => {
+    const options = pluginTree(join(tmp, "source"));
+    const home = { harness: "kiro", dir: join(tmp, "kiro-home"), bin: null };
+    const context = { ...options, hint: "rerun" };
+    installKiro(home, context);
+    const added = join(options.pluginRoot, "skills", "pes-mode", "new-reference.md");
+    writeFileSync(added, "new in the same version\n");
+    const installed = doctorKiro(home, context).find(({ name }) => name === "installed");
+    assert.equal(installed.ok, false);
+    const steps = installKiro(home, context);
+    assert.match(steps[0], /reinstalled 0\.1\.0/);
+    assert.equal(readFileSync(join(home.dir, "pes", "skills", "pes-mode", "new-reference.md"), "utf8"), "new in the same version\n");
+  });
+});
+
+test("P0 Uninstall: Kiro keeps a user-modified managed file and reports it", async () => {
+  await withTempDir(async (tmp) => {
+    const options = pluginTree(join(tmp, "source"));
+    const home = { harness: "kiro", dir: join(tmp, "kiro-home"), bin: null };
+    const context = { ...options, hint: "rerun" };
+    installKiro(home, context);
+    const modified = join(home.dir, "pes", "skills", "pes-mode", "SKILL.md");
+    writeFileSync(modified, "# my local edit\n");
+    const report = await uninstallPes({
+      env: { XDG_CONFIG_HOME: join(tmp, "xdg") },
+      home: tmp,
+      homes: [home],
+      settings: { path: join(tmp, "t3.json"), instances: 1, secrets: [] },
+      secretChecks: [],
+      version: "0.1.0",
+      source: tmp,
+      pluginRoot: options.pluginRoot,
+    });
+    assert.equal(report.failed, 0);
+    assert.equal(readFileSync(modified, "utf8"), "# my local edit\n");
+    assert.equal(report.warnings, 1);
+    assert.ok(report.homes[0].checks.some(({ detail }) => /preserved user-added or modified files/.test(detail)));
+  });
+});
+
+test("P0 Uninstall: a legacy Antigravity hook is removed only when it is the exact generated file", async () => {
+  await withTempDir(async (tmp) => {
+    const options = pluginTree(join(tmp, "source"));
+    const home = { harness: "antigravity", dir: join(tmp, "profile"), bin: null };
+    installAntigravity(home, options);
+    const target = join(home.dir, "config", "plugins", "pes");
+    rmSync(join(target, ".pes-install.json"));
+    // A user file that merely mentions "pes" must not be treated as the hook.
+    writeFileSync(join(target, "hooks.json"), JSON.stringify({ pes: { SessionStart: [{ command: "echo pes" }] } }));
+    const report = await uninstallPes({
+      env: { XDG_CONFIG_HOME: join(tmp, "xdg") },
+      home: tmp,
+      homes: [home],
+      settings: { path: join(tmp, "t3.json"), instances: 1, secrets: [] },
+      secretChecks: [],
+      version: "0.1.0",
+      source: tmp,
+      pluginRoot: options.pluginRoot,
+    });
+    assert.equal(report.failed, 0);
+    assert.equal(existsSync(join(target, "hooks.json")), true);
+    assert.ok(report.homes[0].checks.some(({ detail }) => /preserved user-added or modified files/.test(detail)));
+  });
+});
+
+// Hook contract: every host adapter injects the same routing text, off means
+// off, and a path with shell metacharacters is data rather than code.
+function hookEnv(tmp, extra = {}) {
+  return {
+    ...process.env,
+    CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT,
+    PLUGIN_ROOT: PLUGIN_ROOT,
+    T3CODE_THREAD_ID: "test-thread",
+    XDG_CONFIG_HOME: join(tmp, "xdg"),
+    HOME: tmp,
+    ...extra,
+  };
+}
+
+const runHook = (runtime, env, extra = []) =>
+  execFileSync("sh", [join(PLUGIN_ROOT, "hooks", "session-start.sh"), runtime, ...extra], { encoding: "utf8", env });
+
+test("P1 Hooks: Claude, Codex, Antigravity, and Devin inject the same context", async () => {
+  await withTempDir((tmp) => {
+    const env = hookEnv(tmp);
+    const context = readFileSync(join(PLUGIN_ROOT, "hooks", "session-start-context.md"), "utf8");
+    assert.equal(runHook("claude", env), context);
+    assert.equal(runHook("codex", env), context);
+    const antigravity = JSON.parse(runHook("antigravity", env));
+    assert.equal(antigravity.injectSteps[0].systemMessage.systemMessage, context);
+    const devin = JSON.parse(runHook("devin", env));
+    assert.equal(devin.hookSpecificOutput.additionalContext, context);
+    const kiro = runHook("kiro", env, [PLUGIN_ROOT]);
+    assert.ok(kiro.startsWith(context));
+    assert.match(kiro, /On Kiro, pes's skills have bare names/);
+  });
+});
+
+test("P1 Hooks: session hook off and a non-T3 session inject nothing", async () => {
+  await withTempDir((tmp) => {
+    mkdirSync(join(tmp, "xdg", "pes"), { recursive: true });
+    writeFileSync(join(tmp, "xdg", "pes", "models.md"), "session hook: off\n");
+    const off = hookEnv(tmp);
+    assert.equal(runHook("codex", off), "");
+    assert.equal(runHook("antigravity", off).trim(), "{}");
+    const plain = { ...hookEnv(tmp), T3CODE_THREAD_ID: "", CLAUDE_CODE_ENTRYPOINT: "", CODEX_INTERNAL_ORIGINATOR_OVERRIDE: "", GEMINI_HOME: "" };
+    assert.equal(runHook("codex", plain), "");
+  });
+});
+
+test("P0 Security: hook and sheet paths with shell metacharacters are never executed", async () => {
+  await withTempDir((tmp) => {
+    const sentinel = join(tmp, "pwned");
+    const xdg = join(tmp, `xdg $(touch ${sentinel}) 'quoted' ünicode`);
+    mkdirSync(join(xdg, "pes"), { recursive: true });
+    writeFileSync(join(xdg, "pes", "models.md"), "session hook: on\n");
+    const env = hookEnv(tmp, { XDG_CONFIG_HOME: xdg });
+    const output = runHook("codex", env);
+    assert.match(output, /Automatically activate/);
+    assert.equal(existsSync(sentinel), false);
+
+    const sheet = join(tmp, "sheet $(id) `quoted`.md");
+    writeFileSync(sheet, "session hook: on\n");
+    const decoded = execFileSync("sh", [join(PLUGIN_ROOT, "skills", "pes-setup", "scripts", "read-sheet.sh"), sheet], { encoding: "utf8" });
+    assert.equal(decoded, "session hook: on\n");
+    assert.equal(existsSync(sentinel), false);
+  });
+});
+
+test("P1 PR tools: malformed arguments are rejected without a shell", async () => {
+  await withTempDir((tmp) => {
+    const sentinel = join(tmp, "pwned");
+    const prWait = join(PLUGIN_ROOT, "skills", "babysit-pr", "scripts", "pr-wait");
+    const run = (...args) => {
+      try {
+        return { status: 0, stdout: execFileSync("python3", [prWait, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) };
+      } catch (err) {
+        return { status: err.status, stdout: `${err.stdout ?? ""}${err.stderr ?? ""}` };
+      }
+    };
+    const bad = run("1; touch pwned", "--repo", `x; touch ${sentinel}`);
+    assert.equal(bad.status, 2);
+    assert.match(bad.stdout, /not a PR number or PR URL|not owner\/name/);
+    assert.equal(existsSync(sentinel), false);
+    assert.equal(run("--repo", "owner/name", "0").status, 2);
+  });
+});
+
+test("P1 Security: show-me-your-work logs neutralize spreadsheet formulas", async () => {
+  await withTempDir((tmp) => {
+    const log = join(tmp, "trail", "log.tsv");
+    execFileSync("bash", [join(PLUGIN_ROOT, "skills", "show-me-your-work", "scripts", "log.sh"), log, "=phase", "+decision", "@why", "=evidence", "result"]);
+    const row = readFileSync(log, "utf8").split("\n")[1];
+    assert.match(row, /\t'=phase\t'\+decision\t'@why\t'=evidence\tresult$/);
+  });
+});
+
+test("P1 Concurrency: a concurrent Kiro installer waits for the lock", async () => {
+  await withTempDir(async (tmp) => {
+    const options = pluginTree(join(tmp, "source"));
+    const home = { harness: "kiro", dir: join(tmp, "kiro-home"), bin: null };
+    mkdirSync(home.dir, { recursive: true });
+    const lock = join(home.dir, ".pes-kiro.lock");
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { mode: 0o600 });
+    const module = pathToFileURL(join(ROOT, "tools/install/kiro.mjs")).href;
+    const child = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { installKiro } from ${JSON.stringify(module)};\ninstallKiro(${JSON.stringify(home)}, { ...${JSON.stringify({ ...options, skills: undefined })}, skills: new Map(${JSON.stringify([...options.skills])}), hint: "rerun" });`,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    sleep(300);
+    assert.equal(child.exitCode, null, "the installer did not wait for the lock");
+    rmSync(lock, { force: true });
+    const [code] = await once(child, "exit");
+    assert.equal(code, 0);
+    assert.equal(existsSync(join(home.dir, "pes", ".pes-install.json")), true);
+  });
+});
+
+test("P1 Rollback (PES-03): provider-owned Codex config is never rewritten from a backup", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const codex = join(home, ".codex");
+    mkdirSync(codex, { recursive: true });
+    const config = join(codex, "config.toml");
+    writeFileSync(config, 'model = "gpt"\n\n[hooks.state."pes"]\ntrusted_hash = "old"\n');
+    const paths = [
+      { path: join(codex, "plugins", "cache", "pes"), tree: true, anchor: codex, rel: "plugins/cache/pes" },
+      { path: config, anchor: codex, rel: "config.toml", scope: { type: "opaque" } },
+    ];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+    writeFileSync(config, 'model = "gpt"\n\n[hooks.state."pes"]\ntrusted_hash = "new"\n');
+    const result = restoreBackup({ dir, home, paths });
+    assert.equal(readFileSync(config, "utf8"), 'model = "gpt"\n\n[hooks.state."pes"]\ntrusted_hash = "new"\n');
+    assert.equal(result.status, "PARTIAL_PRESERVED");
+    assert.ok(result.preserved.some((entry) => /provider-owned configuration/.test(entry.reason)));
+  });
+});
+
+test("P1 Distribution (S-01): one compressed canonical icon feeds every manifest", () => {
+  const icon = join(PLUGIN_ROOT, "assets", "pes-icon.png");
+  const bytes = readFileSync(icon);
+  assert.ok(bytes.length < 60 * 1024, `icon is ${bytes.length} bytes`);
+  assert.equal(existsSync(join(PLUGIN_ROOT, ".claude-plugin", "icon.png")), false);
+  assert.equal(existsSync(join(PLUGIN_ROOT, "assets", "pstack-icon.png")), false);
+  for (const [rel, path] of [
+    [".codex-plugin/plugin.json", (m) => m.interface.composerIcon],
+    [".codex-plugin/plugin.json", (m) => m.interface.logo],
+    [".antigravity-plugin/plugin.json", (m) => m.logo],
+  ]) {
+    const manifest = JSON.parse(readFileSync(join(PLUGIN_ROOT, rel), "utf8"));
+    assert.equal(path(manifest).replace(/^\.\//, ""), "assets/pes-icon.png");
+  }
+});
+
+test("P1 Distribution (S-06): installers never copy maintainer node_modules", async () => {
+  await withTempDir((tmp) => {
+    const source = join(tmp, "source");
+    const options = pluginTree(source);
+    mkdirSync(join(source, "node_modules", "left-pad"), { recursive: true });
+    writeFileSync(join(source, "node_modules", "left-pad", "index.js"), "module.exports = 1;\n");
+
+    const agy = { harness: "antigravity", dir: join(tmp, "profile") };
+    installAntigravity(agy, options);
+    assert.equal(existsSync(join(agy.dir, "config", "plugins", "pes", "node_modules")), false);
+
+    const kiro = { harness: "kiro", dir: join(tmp, "kiro-home"), bin: null };
+    installKiro(kiro, { ...options, hint: "rerun" });
+    assert.equal(existsSync(join(kiro.dir, "pes", "node_modules")), false);
+  });
+});
+
+test("P0 Rollback (PES-02): a scoped settings symlink outside the home is refused", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    mkdirSync(claude, { recursive: true });
+    const cache = join(claude, "plugins", "cache", "pes");
+    const settings = join(claude, "settings.json");
+    writeFileSync(settings, JSON.stringify({ enabledPlugins: { "pes@pes": false }, theme: "dark" }) + "\n");
+    const paths = safetyPaths(claude, cache);
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+
+    const outside = join(tmp, "outside.json");
+    writeFileSync(outside, JSON.stringify({ enabledPlugins: { "pes@pes": true }, theme: "light" }) + "\n");
+    rmSync(settings);
+    symlinkSync(outside, settings);
+    const result = restoreBackup({ dir, home, paths });
+    assert.equal(result.status, "FAILED");
+    assert.equal(readFileSync(outside, "utf8"), JSON.stringify({ enabledPlugins: { "pes@pes": true }, theme: "light" }) + "\n");
+  });
+});
+
+test("Smoke: isolated install, doctor, backup, drift restore, and uninstall lifecycle", async () => {
+  await withTempDir(async (tmp) => {
+    const pluginRoot = join(tmp, "source");
+    const options = pluginTree(pluginRoot);
+    const agy = { harness: "antigravity", dir: join(tmp, "profile") };
+    const kiro = { harness: "kiro", dir: join(tmp, "kiro-home"), bin: null };
+    const sentinel = join(tmp, "unrelated-sentinel.txt");
+    writeFileSync(sentinel, "do not touch\n");
+
+    assert.match(installAntigravity(agy, options)[0], /installed/);
+    installKiro(kiro, { ...options, hint: "rerun" });
+    assert.ok(doctorAntigravity(agy, options).every(({ ok }) => ok));
+    assert.ok(doctorKiro(kiro, { ...options, hint: "rerun" }).every(({ ok }) => ok));
+    assert.deepEqual(installAntigravity(agy, options), [], "a second install changes nothing");
+
+    const paths = [
+      { path: join(agy.dir, "config", "plugins", "pes"), tree: true, anchor: agy.dir, rel: "config/plugins/pes" },
+      { path: join(kiro.dir, "pes"), tree: true, anchor: kiro.dir, rel: "pes" },
+    ];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home: tmp, paths });
+
+    // The failed update drifts a managed file and rewrites its install record,
+    // then adds a user file. Restore uses the record as ownership evidence.
+    const agyTarget = join(agy.dir, "config", "plugins", "pes");
+    writeFileSync(join(agyTarget, "README.md"), "drifted\n");
+    const agyRecord = JSON.parse(readFileSync(join(agyTarget, ".pes-install.json"), "utf8"));
+    agyRecord.hashes["README.md"] = HASH_OF("drifted\n");
+    writeFileSync(join(agyTarget, ".pes-install.json"), JSON.stringify(agyRecord));
+    writeFileSync(join(agyTarget, "user-note.md"), "mine\n");
+    const kiroTarget = join(kiro.dir, "pes");
+    writeFileSync(join(kiroTarget, "skills", "pes-mode", "SKILL.md"), "drifted\n");
+    const kiroRecord = JSON.parse(readFileSync(join(kiroTarget, ".pes-install.json"), "utf8"));
+    kiroRecord.hashes["skills/pes-mode/SKILL.md"] = HASH_OF("drifted\n");
+    writeFileSync(join(kiroTarget, ".pes-install.json"), JSON.stringify(kiroRecord));
+    const result = restoreBackup({ dir, home: tmp, paths });
+    assert.equal(readFileSync(join(agy.dir, "config", "plugins", "pes", "README.md"), "utf8"), readFileSync(join(pluginRoot, "README.md"), "utf8"));
+    assert.equal(readFileSync(join(kiro.dir, "pes", "skills", "pes-mode", "SKILL.md"), "utf8"), readFileSync(join(pluginRoot, "skills", "pes-mode", "SKILL.md"), "utf8"));
+    assert.equal(readFileSync(join(agy.dir, "config", "plugins", "pes", "user-note.md"), "utf8"), "mine\n");
+    assert.equal(result.status, "PARTIAL_PRESERVED");
+
+    // Uninstall removes verified PES files, keeps the user note and the sentinel.
+    const report = await uninstallPes({
+      env: { XDG_CONFIG_HOME: join(tmp, "xdg") },
+      home: tmp,
+      homes: [agy, kiro],
+      settings: { path: join(tmp, "t3.json"), instances: 1, secrets: [] },
+      secretChecks: [],
+      version: "0.1.0",
+      source: tmp,
+      pluginRoot,
+    });
+    assert.equal(report.failed, 0);
+    assert.equal(readFileSync(join(agy.dir, "config", "plugins", "pes", "user-note.md"), "utf8"), "mine\n");
+    assert.equal(existsSync(join(kiro.dir, "pes")), false);
+    assert.equal(readFileSync(sentinel, "utf8"), "do not touch\n");
+  });
+});
+
+test("P1 Antigravity (PES-04): a same-version release that drops a file repairs the copy", async () => {
+  await withTempDir((tmp) => {
+    const options = pluginTree(join(tmp, "source"));
+    mkdirSync(options.pluginRoot, { recursive: true });
+    writeFileSync(join(options.pluginRoot, "retired.md"), "old release file\n");
+    const home = { harness: "antigravity", dir: join(tmp, "profile") };
+    installAntigravity(home, options);
+    const target = join(home.dir, "config", "plugins", "pes");
+    assert.equal(existsSync(join(target, "retired.md")), true);
+
+    rmSync(join(options.pluginRoot, "retired.md"));
+    const steps = installAntigravity(home, options);
+    assert.match(steps[0], /reinstalled 0\.1\.0/);
+    assert.equal(existsSync(join(target, "retired.md")), false);
+  });
+});
+
+test("P0 Rollback (PES-02): a replaced home anchor cannot redirect a scoped JSON write", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    mkdirSync(claude, { recursive: true });
+    const cache = join(claude, "plugins", "cache", "pes");
+    const settings = join(claude, "settings.json");
+    writeFileSync(settings, JSON.stringify({ enabledPlugins: { "pes@pes": false }, theme: "dark" }) + "\n");
+    // Settings only: the tree entry must not mask a scoped-JSON failure.
+    const paths = [safetyPaths(claude, cache)[1]];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+
+    const outside = join(tmp, "outside");
+    mkdirSync(outside, { recursive: true });
+    const outsideSettings = join(outside, "settings.json");
+    writeFileSync(outsideSettings, JSON.stringify({ enabledPlugins: { "pes@pes": true }, theme: "light" }) + "\n");
+    rmSync(claude, { recursive: true, force: true });
+    symlinkSync(outside, claude);
+
+    const result = restoreBackup({ dir, home, paths });
+    assert.notEqual(result.status, "EXACT_RESTORED");
+    assert.equal(readFileSync(outsideSettings, "utf8"), JSON.stringify({ enabledPlugins: { "pes@pes": true }, theme: "light" }) + "\n");
+    assert.ok(result.failed.length > 0 || result.preserved.length > 0);
+  });
+});
+
+test("P1 Kiro (PES-04): a same-version release that drops a file repairs the copy", async () => {
+  await withTempDir((tmp) => {
+    const options = pluginTree(join(tmp, "source"));
+    writeFileSync(join(options.pluginRoot, "retired.md"), "old release file\n");
+    const home = { harness: "kiro", dir: join(tmp, "kiro-home"), bin: null };
+    const context = { ...options, hint: "rerun" };
+    installKiro(home, context);
+    assert.equal(existsSync(join(home.dir, "pes", "retired.md")), true);
+    rmSync(join(options.pluginRoot, "retired.md"));
+    const steps = installKiro(home, context);
+    assert.match(steps[0], /reinstalled 0\.1\.0/);
+    assert.equal(existsSync(join(home.dir, "pes", "retired.md")), false);
+  });
+});
+
+test("P0 Rollback (PES-02): a manifest is rejected when its relative path traverses", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    mkdirSync(claude, { recursive: true });
+    const cache = join(claude, "plugins", "cache", "pes");
+    const paths = [safetyPaths(claude, cache)[0]];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+    const manifestPath = join(dir, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    manifest.entries[0].rel = "../outside";
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    assert.throws(() => restoreBackup({ dir, home, paths }), /relative path is not normalized/);
+  });
+});
+
+// Remaining corrective findings: single-path ownership, credential
+// minimization, Kiro link rollback, lock ownership, and uninstall identity.
+test("P0 Rollback (single path): a user-created Kiro hook is preserved, a verified PES hook is removed", async () => {
+  await withTempDir((tmp) => {
+    const kiro = join(tmp, "kiro-home");
+    mkdirSync(join(kiro, "hooks"), { recursive: true });
+    mkdirSync(join(kiro, "pes"), { recursive: true });
+    const hook = join(kiro, "hooks", "pes.json");
+    const kiroReal = realpathSync(kiro);
+    const paths = [{ path: hook, anchor: kiro, rel: join("hooks", "pes.json") }];
+
+    // Present at backup, then replaced by the user's own file.
+    writeFileSync(hook, hooksFile(join(kiroReal, "pes")));
+    const dirA = join(tmp, "backup-a");
+    createBackup({ dir: dirA, home: tmp, paths });
+    writeFileSync(hook, JSON.stringify({ mine: true }));
+    const a = restoreBackup({ dir: dirA, home: tmp, paths });
+    assert.equal(readFileSync(hook, "utf8"), JSON.stringify({ mine: true }));
+    assert.equal(a.status, "PARTIAL_PRESERVED");
+
+    // Absent at backup, then the user created a file at the reserved path.
+    const dirB = join(tmp, "backup-b");
+    rmSync(hook);
+    createBackup({ dir: dirB, home: tmp, paths });
+    writeFileSync(hook, JSON.stringify({ mine: "after" }));
+    const b = restoreBackup({ dir: dirB, home: tmp, paths });
+    assert.equal(readFileSync(hook, "utf8"), JSON.stringify({ mine: "after" }));
+    assert.equal(b.status, "PARTIAL_PRESERVED");
+
+    // Absent at backup, then the update wrote the release hook: removed.
+    const dirC = join(tmp, "backup-c");
+    rmSync(hook);
+    createBackup({ dir: dirC, home: tmp, paths });
+    writeFileSync(hook, hooksFile(join(kiroReal, "pes")));
+    const c = restoreBackup({ dir: dirC, home: tmp, paths });
+    assert.equal(existsSync(hook), false);
+    assert.equal(c.status, "EXACT_RESTORED", JSON.stringify(c));
+  });
+});
+
+test("P0 Rollback (single path): a foreign model-sheet link is preserved", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    mkdirSync(claude, { recursive: true });
+    const env = { XDG_CONFIG_HOME: join(tmp, "xdg") };
+    const sheet = sheetPath(env, home);
+    mkdirSync(join(sheet, ".."), { recursive: true });
+    writeFileSync(sheet, "bug-fix: gpt/x\n");
+    const link = join(claude, "pes-models.md");
+    symlinkSync(sheet, link);
+    const paths = [{ path: link, anchor: claude, rel: "pes-models.md" }];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, env, paths });
+
+    const user = join(tmp, "user-models.md");
+    writeFileSync(user, "user sheet\n");
+    rmSync(link);
+    symlinkSync(user, link);
+    const result = restoreBackup({ dir, home, env, paths });
+    assert.equal(readFileSync(user, "utf8"), "user sheet\n");
+    assert.equal(lstatSync(link).isSymbolicLink(), true);
+    assert.equal(realpathSync(link), realpathSync(user));
+    assert.equal(result.status, "PARTIAL_PRESERVED");
+
+    // A regular file at the sheet name is the user's (or a Windows copy) and
+    // is never replaced by the backed-up link.
+    rmSync(link);
+    writeFileSync(link, "regular user sheet\n");
+    const regular = restoreBackup({ dir, home, env, paths });
+    assert.equal(readFileSync(link, "utf8"), "regular user sheet\n");
+    assert.equal(lstatSync(link).isSymbolicLink(), false);
+    assert.equal(regular.status, "PARTIAL_PRESERVED");
+  });
+});
+
+test("P0 Rollback (single path): a foreign OpenCode skill link is preserved, a verified PES link removed", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const xdg = join(tmp, "xdg");
+    const env = { XDG_CONFIG_HOME: xdg };
+    const skills = join(xdg, "opencode", "skills");
+    mkdirSync(skills, { recursive: true });
+    const link = join(skills, "pes-mode");
+    const paths = [{ path: link, anchor: xdg, rel: join("opencode", "skills", "pes-mode") }];
+
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, env, paths });
+    const foreign = join(tmp, "other", "plugins", "pes", "skills", "pes-mode");
+    mkdirSync(foreign, { recursive: true });
+    writeFileSync(join(foreign, "SKILL.md"), "foreign\n");
+    symlinkSync(foreign, link);
+    const result = restoreBackup({ dir, home, env, paths, pluginRoot: PLUGIN_ROOT });
+    assert.equal(realpathSync(link), realpathSync(foreign));
+    assert.equal(result.status, "PARTIAL_PRESERVED");
+
+    rmSync(link);
+    symlinkSync(join(PLUGIN_ROOT, "skills", "pes-mode"), link);
+    const second = restoreBackup({ dir, home, env, paths, pluginRoot: PLUGIN_ROOT });
+    assert.equal(existsSync(link), false);
+    assert.equal(second.status, "EXACT_RESTORED", JSON.stringify(second));
+  });
+});
+
+test("P0 Backup (credentials): scoped JSON and opaque config store no raw values", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    const codex = join(home, ".codex");
+    mkdirSync(claude, { recursive: true });
+    mkdirSync(codex, { recursive: true });
+    const secret = "sk-SYNTHETIC-DO-NOT-STORE-123";
+    const settings = join(claude, "settings.json");
+    writeFileSync(
+      settings,
+      JSON.stringify({
+        apiToken: secret,
+        theme: "dark",
+        extraKnownMarketplaces: { pes: { autoUpdate: true, source: { token: secret, url: `https://x-access-token:${secret}@github.com/pes/pes.git` } } },
+        enabledPlugins: { "pes@pes": true },
+      }) + "\n",
+    );
+    const installed = join(claude, "plugins", "installed_plugins.json");
+    mkdirSync(join(claude, "plugins"), { recursive: true });
+    writeFileSync(installed, JSON.stringify({ plugins: { "pes@pes": [{ scope: "user", apiKey: secret }] }, otherToken: secret }) + "\n");
+    const config = join(codex, "config.toml");
+    writeFileSync(config, `model = "gpt"\nsecret_key = "${secret}"\n`);
+    const paths = [
+      { path: settings, anchor: claude, rel: "settings.json", scope: { type: "json", keys: [["extraKnownMarketplaces", "pes"], ["enabledPlugins", "pes@pes"]] } },
+      { path: installed, anchor: claude, rel: join("plugins", "installed_plugins.json"), scope: { type: "json", keys: [["plugins", "pes@pes"]] } },
+      { path: config, anchor: codex, rel: "config.toml", scope: { type: "opaque" } },
+    ];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+
+    const files = [];
+    const walk = (path) => {
+      for (const entry of readdirSync(path, { withFileTypes: true })) {
+        const full = join(path, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else files.push(full);
+      }
+    };
+    walk(dir);
+    for (const file of files) assert.equal(readFileSync(file, "utf8").includes(secret), false, file);
+    const manifest = readFileSync(join(dir, "manifest.json"), "utf8");
+    assert.equal(manifest.includes(secret), false);
+    const dry = restoreBackup({ dir, home, paths, dryRun: true });
+    assert.equal(JSON.stringify(dry).includes(secret), false);
+
+    // A restore reverts PES's own fields without persisting or deleting the
+    // current credential value, which the backup never stored.
+    const currentSecret = "sk-CURRENT-SYNTHETIC-456";
+    writeFileSync(
+      settings,
+      JSON.stringify({
+        apiToken: currentSecret,
+        theme: "light",
+        extraKnownMarketplaces: { pes: { autoUpdate: false, source: { token: currentSecret, url: `https://x-access-token:${currentSecret}@github.com/pes/pes.git` } } },
+        enabledPlugins: { "pes@pes": false },
+      }) + "\n",
+    );
+    const restored = restoreBackup({ dir, home, paths });
+    const after = JSON.parse(readFileSync(settings, "utf8"));
+    assert.equal(after.extraKnownMarketplaces.pes.autoUpdate, true);
+    assert.equal(after.extraKnownMarketplaces.pes.source.token, currentSecret);
+    assert.equal(after.extraKnownMarketplaces.pes.source.url, `https://x-access-token:${currentSecret}@github.com/pes/pes.git`);
+    assert.equal(after.enabledPlugins["pes@pes"], true);
+    assert.equal(after.theme, "light");
+    assert.equal(JSON.stringify(restored).includes(currentSecret), false);
+  });
+});
+
+test("P0 Rollback (Kiro): a failed install removes only verified PES links and hooks", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "kiro-home");
+    mkdirSync(join(home, "skills", "custom"), { recursive: true });
+    writeFileSync(join(home, "skills", "custom", "SKILL.md"), "# custom\n");
+    const foreignTarget = join(tmp, "foreign-skill");
+    mkdirSync(foreignTarget, { recursive: true });
+    writeFileSync(join(foreignTarget, "SKILL.md"), "# foreign\n");
+    symlinkSync(foreignTarget, join(home, "skills", "babysit-pr"));
+    const env = { XDG_CONFIG_HOME: join(tmp, "xdg") };
+    const homes = [{ harness: "kiro", dir: home, from: ["test"], bin: null }];
+
+    const dir = join(tmp, "backup");
+    const { manifest } = createBackup({ dir, home: tmp, env, homes });
+    assert.ok(
+      manifest.entries.some((entry) => entry.state.kind === "absent" && entry.path === join(home, "skills", "file-pr")),
+      "an absent shipped skill link is recorded",
+    );
+    const skills = new Map([
+      ["pes-mode", readFileSync(join(PLUGIN_ROOT, "skills/pes-mode/SKILL.md"), "utf8")],
+      ["file-pr", readFileSync(join(PLUGIN_ROOT, "skills/file-pr/SKILL.md"), "utf8")],
+    ]);
+    installKiro(homes[0], { pluginRoot: PLUGIN_ROOT, version: "0.1.0", skills, hint: "rerun" });
+    assert.equal(existsSync(join(home, "pes", ".pes-install.json")), true);
+    assert.equal(existsSync(join(home, "hooks", "pes.json")), true);
+    assert.equal(realpathSync(join(home, "skills", "file-pr")), realpathSync(join(home, "pes", "skills", "file-pr")));
+
+    const result = restoreBackup({ dir, home: tmp, env, homes });
+    assert.equal(existsSync(join(home, "pes")), false);
+    assert.equal(existsSync(join(home, "hooks", "pes.json")), false);
+    assert.equal(existsSync(join(home, "skills", "file-pr")), false);
+    assert.equal(realpathSync(join(home, "skills", "babysit-pr")), realpathSync(foreignTarget));
+    assert.equal(readFileSync(join(home, "skills", "custom", "SKILL.md"), "utf8"), "# custom\n");
+    assert.equal(result.status, "EXACT_RESTORED", JSON.stringify(result));
+  });
+});
+
+test("P1 Lock: an active owner is not reclaimed just because its timestamp is old", async () => {
+  await withTempDir(async (tmp) => {
+    const options = pluginTree(join(tmp, "source"));
+    const home = { harness: "kiro", dir: join(tmp, "kiro-home"), bin: null };
+    mkdirSync(home.dir, { recursive: true });
+    const lock = join(home.dir, ".pes-kiro.lock");
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, at: new Date(0).toISOString() }), { mode: 0o600 });
+    const module = pathToFileURL(join(ROOT, "tools/install/kiro.mjs")).href;
+    const child = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { installKiro } from ${JSON.stringify(module)};\ninstallKiro(${JSON.stringify(home)}, { ...${JSON.stringify({ ...options, skills: undefined })}, skills: new Map(${JSON.stringify([...options.skills])}), hint: "rerun" });`,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    assert.equal(child.exitCode, null, "an active lock was reclaimed by age");
+    rmSync(lock, { force: true });
+    const [code] = await once(child, "exit");
+    assert.equal(code, 0);
+  });
+});
+
+test("P1 Uninstall: Antigravity preserves a mode change and a symlink entry", async () => {
+  await withTempDir(async (tmp) => {
+    if (process.platform === "win32") return;
+    const options = pluginTree(join(tmp, "source"));
+    const home = { harness: "antigravity", dir: join(tmp, "profile"), bin: null };
+    installAntigravity(home, options);
+    const target = join(home.dir, "config", "plugins", "pes");
+    chmodSync(join(target, "README.md"), 0o600);
+    const outside = join(tmp, "outside.md");
+    writeFileSync(outside, readFileSync(join(target, "README.md")));
+    symlinkSync(outside, join(target, "escape.md"));
+    const report = await uninstallPes({
+      env: { XDG_CONFIG_HOME: join(tmp, "xdg") },
+      home: tmp,
+      homes: [home],
+      settings: { path: join(tmp, "t3.json"), instances: 1, secrets: [] },
+      secretChecks: [],
+      version: "0.1.0",
+      source: tmp,
+      pluginRoot: options.pluginRoot,
+    });
+    assert.equal(report.failed, 0);
+    assert.equal(existsSync(join(target, "README.md")), true);
+    assert.equal(lstatSync(join(target, "README.md")).mode & 0o777, 0o600);
+    assert.equal(lstatSync(join(target, "escape.md")).isSymbolicLink(), true);
+    assert.equal(readFileSync(outside, "utf8"), readFileSync(join(options.pluginRoot, "README.md"), "utf8"));
+  });
+});
+
+test("P1 Lock: release never deletes a lock another owner acquired", async () => {
+  await withTempDir((tmp) => {
+    const release = acquireLock(tmp, ".pes-home.lock");
+    const lock = join(tmp, ".pes-home.lock");
+    writeFileSync(lock, JSON.stringify({ pid: process.pid + 1, at: new Date().toISOString() }));
+    release();
+    assert.equal(existsSync(lock), true);
+    rmSync(lock, { force: true });
+  });
+});
+
+test("P1 Lock: backup waits for the home lock held by an active install", async () => {
+  await withTempDir(async (tmp) => {
+    const home = join(tmp, "home");
+    mkdirSync(home, { recursive: true });
+    const homes = [{ harness: "claude", dir: home, from: ["test"], bin: null }];
+    const lock = join(home, ".pes-home.lock");
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, at: new Date(0).toISOString() }), { mode: 0o600 });
+    const module = pathToFileURL(join(ROOT, "tools/backup.mjs")).href;
+    const child = spawn(
+      process.execPath,
+      ["--input-type=module", "-e", `import { createBackup } from ${JSON.stringify(module)};\ncreateBackup({ dir: ${JSON.stringify(join(tmp, "backup"))}, home: ${JSON.stringify(tmp)}, env: ${JSON.stringify({ XDG_CONFIG_HOME: join(tmp, "xdg") })}, homes: ${JSON.stringify(homes)} });`],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    assert.equal(child.exitCode, null, "backup ignored the active home lock");
+    rmSync(lock, { force: true });
+    const [code] = await once(child, "exit");
+    assert.equal(code, 0);
+    assert.equal(existsSync(join(tmp, "backup", "manifest.json")), true);
+  });
+});
+
+test("P0 Rollback (PES-02): a manifest cannot inject arbitrary scoped JSON keys", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    mkdirSync(claude, { recursive: true });
+    const settings = join(claude, "settings.json");
+    writeFileSync(settings, JSON.stringify({ theme: "dark", enabledPlugins: { "pes@pes": false } }) + "\n");
+    const paths = [{ path: settings, anchor: claude, rel: "settings.json", scope: { type: "json", keys: [["extraKnownMarketplaces", "pes"], ["enabledPlugins", "pes@pes"]] } }];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+    const manifestPath = join(dir, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    const entry = manifest.entries[0];
+    entry.scope.keys = [["hooks", "SessionStart"]];
+    entry.scoped.values = [{ key: ["hooks", "SessionStart"], present: true, value: [{ hooks: [{ type: "command", command: "touch pwned" }] }] }];
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    assert.throws(() => restoreBackup({ dir, home, paths }), /invalid JSON scope|scoped value|wrong key/);
+    assert.equal(JSON.parse(readFileSync(settings, "utf8")).hooks, undefined);
+  });
+});
+
+test("P1 Lock: a live reclaim guard prevents two stale takeovers", async () => {
+  await withTempDir(async (tmp) => {
+    const options = pluginTree(join(tmp, "source"));
+    const home = { harness: "kiro", dir: join(tmp, "kiro-home"), bin: null };
+    mkdirSync(home.dir, { recursive: true });
+    const lock = join(home.dir, ".pes-kiro.lock");
+    const guard = `${lock}.reclaim`;
+    writeFileSync(lock, JSON.stringify({ pid: 999999999, at: new Date(0).toISOString() }), { mode: 0o600 });
+    writeFileSync(guard, JSON.stringify({ pid: process.pid, at: new Date(0).toISOString() }), { mode: 0o600 });
+    const module = pathToFileURL(join(ROOT, "tools/install/kiro.mjs")).href;
+    const child = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { installKiro } from ${JSON.stringify(module)};\ninstallKiro(${JSON.stringify(home)}, { ...${JSON.stringify({ ...options, skills: undefined })}, skills: new Map(${JSON.stringify([...options.skills])}), hint: "rerun" });`,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    assert.equal(child.exitCode, null, "a live reclaim guard was ignored");
+    rmSync(guard, { force: true });
+    const [code] = await once(child, "exit");
+    assert.equal(code, 0);
+  });
+});
+
+test("P0 Rollback (PES-02): a known scoped file cannot drop its scope in the manifest", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    mkdirSync(claude, { recursive: true });
+    const settings = join(claude, "settings.json");
+    const paths = [{ path: settings, anchor: claude, rel: "settings.json", scope: { type: "json", keys: [["extraKnownMarketplaces", "pes"], ["enabledPlugins", "pes@pes"]] } }];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+    const manifestPath = join(dir, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    delete manifest.entries[0].scope;
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    assert.throws(() => restoreBackup({ dir, home, paths }), /invalid JSON scope/);
+    assert.equal(existsSync(settings), false);
+  });
+});
+
+test("P1 Lock: concurrent stale takeovers never overlap the critical section", async () => {
+  await withTempDir(async (tmp) => {
+    const events = join(tmp, "events.log");
+    const lock = join(tmp, ".pes-home.lock");
+    writeFileSync(lock, JSON.stringify({ pid: 999999999, at: new Date(0).toISOString() }), { mode: 0o600 });
+    writeFileSync(`${lock}.reclaim`, JSON.stringify({ pid: 999999998, at: new Date(0).toISOString() }), { mode: 0o600 });
+    const module = pathToFileURL(join(ROOT, "tools/install/lock.mjs")).href;
+    const script = `
+      import { appendFileSync } from "node:fs";
+      import { acquireLock } from ${JSON.stringify(module)};
+      const [dir, events] = process.argv.slice(1);
+      const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      const release = acquireLock(dir, ".pes-home.lock");
+      appendFileSync(events, "S " + process.pid + " " + Date.now() + "\\n");
+      sleep(120);
+      appendFileSync(events, "E " + process.pid + " " + Date.now() + "\\n");
+      release();
+    `;
+    const children = [0, 1, 2, 3].map(() => spawn(process.execPath, ["--input-type=module", "-e", script, tmp, events], { stdio: ["ignore", "pipe", "pipe"] }));
+    const codes = await Promise.all(children.map(async (child) => (await once(child, "exit"))[0]));
+    assert.deepEqual(codes, [0, 0, 0, 0]);
+    const lines = readFileSync(events, "utf8").trim().split("\n");
+    assert.equal(lines.length, 8);
+    for (let index = 0; index < lines.length; index += 2) {
+      assert.match(lines[index], /^S /);
+      assert.match(lines[index + 1], /^E /);
+      assert.equal(lines[index].split(" ")[1], lines[index + 1].split(" ")[1]);
+    }
+  });
+});
+
+test("P2 Lock: a stale reclaim meta guard fails with an actionable error", async () => {
+  await withTempDir((tmp) => {
+    const lock = join(tmp, ".pes-home.lock");
+    writeFileSync(lock, JSON.stringify({ pid: 999999999, at: new Date(0).toISOString() }), { mode: 0o600 });
+    writeFileSync(`${lock}.reclaim`, JSON.stringify({ pid: 999999998, at: new Date(0).toISOString() }), { mode: 0o600 });
+    writeFileSync(`${lock}.reclaim.claim`, JSON.stringify({ pid: 999999997, at: new Date(0).toISOString() }), { mode: 0o600 });
+    assert.throws(() => acquireLock(tmp, ".pes-home.lock"), /stale reclaim guard.*remove/);
+    assert.equal(existsSync(`${lock}.reclaim.claim`), true);
   });
 });

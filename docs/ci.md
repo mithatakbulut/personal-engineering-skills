@@ -34,20 +34,26 @@ The selector lives in `tools/ci/changes.mjs`. It maps repository paths, not assu
 | `docs/**`, `*.md`, `LICENSE*`, `config/**`, `.gitignore` | Nothing |
 | `plugins/pes/**` (managed) | Upstream |
 | `plugins/pes/skills/statechart/**` | Upstream, statechart |
+| `tests/statechart/**` | Statechart |
 | `plugins/pes/skills/pes-mode/scripts/watch-pr/**` and the watch-PR package/lock | Upstream, watch-PR |
 | `plugins/pes/skills/pr-visual-evidence/**` and other `PRESERVED_FILES` | Nothing; upstream cannot drift on PES-owned files |
 | `tools/install/**`, `tools/install.mjs` | Upstream, macOS, Windows |
 | `plugins/pes/hooks/session-start.sh`, `hooks.json` | Upstream, macOS |
 | `plugins/pes/hooks/session-start.ps1` | Upstream, Windows |
+| `plugins/pes/hooks/session-start-context.md` | Upstream, macOS, Windows |
 | `plugins/pes/hooks/codex-hooks.json` | Upstream, macOS, Windows |
 | `plugins/pes/skills/pes-setup/scripts/**` | macOS |
 | `tools/test-windows.ps1` | Windows |
+| `tools/plugin.mjs`, `tools/frozen-hooks.json` | Upstream, macOS, Windows |
 | `tools/backup.mjs` | macOS |
-| `tools/fixtures/**`, `vendor/**`, marketplace manifests | Upstream |
+| `.claude-plugin/marketplace.json`, `plugins/pes/.*-plugin/plugin.json` | Upstream, Windows |
+| `tools/fixtures/**`, `vendor/**`, `.agents/plugins/marketplace.json` | Upstream |
 | `.github/**`, `tools/ci/**`, `tools/validate-pes.mjs`, `tools/test-hardening.mjs`, `tools/sync-upstream.mjs`, `tools/verify-upstream.mjs`, `upstream.lock.yaml`, `VERSION` | Full matrix |
 | Anything else | Full matrix |
 
 Renames and deletions count both the old and new paths, so deleting or moving a test still selects the suite it used to exercise.
+
+The platform rows include the direct inputs of their tests: `tools/plugin.mjs` and `tools/frozen-hooks.json` are installer and hook-trust dependencies, and `session-start-context.md` is the hook output that both adapters compare. The Windows row also covers the manifests that `tools/test-windows.ps1` parses. Preserved files are excluded from upstream selection even when their path is otherwise managed.
 
 Node 22 is added to the core matrix for code and configuration changes (`.mjs`, `.js`, `.ts`, `.json`, `.yaml`, lockfiles). Prose, images, and generated fixtures stay on Node 20; platform suites cover shell and PowerShell changes.
 
@@ -86,10 +92,8 @@ node --test plugins/pes/skills/pr-visual-evidence/scripts/evidence.test.mjs
 
 node tools/verify-upstream.mjs
 
-cd plugins/pes/skills/statechart/scripts
-npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund
-node --disable-warning=ExperimentalWarning --test test/*.test.ts
-cd -
+npm ci --prefix tests/statechart --ignore-scripts --no-audit --no-fund
+node --disable-warning=ExperimentalWarning --test tests/statechart/*.test.ts
 
 cd plugins/pes/skills/pes-mode/scripts
 bun install --frozen-lockfile

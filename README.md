@@ -1,6 +1,6 @@
 # Personal Engineering Skills (PES)
 
-**Version `0.1.0`** — An independently installable, Git-versioned engineering skill distribution for [T3 Code](https://github.com/pingdotgg/t3code), supporting **Antigravity**, **Codex**, **Claude Code**, and **OpenCode** with serial execution (`max_active_workers: 1`), explicit model routing (`~/.config/pes/models.md`), and no-merge PR defaults (`PR_READY`).
+**Version `0.1.0`** — An independently installable, Git-versioned engineering skill distribution for [T3 Code](https://github.com/pingdotgg/t3code). It installs and auto-activates inside T3 sessions for **Claude Code**, **Codex**, **Antigravity**, and **Kiro**; **OpenCode** is supported for explicit delegated work through absolute skill paths, not an automatic global install. Defaults are serial execution (`max_active_workers: 1`), explicit model routing (`~/.config/pes/models.md`), and no-merge PR delivery (`PR_READY`). See [docs/capability-matrix.md](docs/capability-matrix.md) for exactly what is verified per host.
 
 PES is a derivative distribution maintained by PES Maintainers. It inherits its engineering skills, playbooks, and agents from Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack) and Cursor's [cursor-team-kit](https://github.com/cursor/plugins/tree/main/cursor-team-kit) and [thermos](https://github.com/cursor/plugins/tree/main/thermos). Its T3 workflows and installer build on Christian Bager Bach Houmann's [t3-pstack](https://github.com/chhoumann/t3-pstack), which incorporates work from Michael Denyer's [pstack-claude](https://github.com/michael-denyer/pstack-claude) and Sergey Chilingaryan's [jutsu](https://github.com/sergchil/jutsu).
 
@@ -25,7 +25,7 @@ And start a task:
 - Antigravity / Claude Code: `/pes:pes-mode <task>`
 - Codex: `$pes:pes-mode <task>`
 
-See [docs/usage-guide.md](docs/usage-guide.md) for full usage, [config/policy.md](config/policy.md) for serial/no-merge policy, and [docs/pes-rebranding-plan.md](docs/pes-rebranding-plan.md) for architecture.
+See [docs/usage-guide.md](docs/usage-guide.md) for full usage, [config/policy.md](config/policy.md) for serial/no-merge policy, [docs/architecture.md](docs/architecture.md) for architecture, and [docs/capability-matrix.md](docs/capability-matrix.md) for supported and unverified host modes.
 
 ## Maintainer Upstream Sync
 

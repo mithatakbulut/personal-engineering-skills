@@ -7,8 +7,8 @@ import path from "node:path";
 import { before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import fc from "fast-check";
-import { encodeText, renderFlow } from "../lean/backends/mermaid.ts";
-import type { Flow, FlowShape } from "../lean/ir.ts";
+import { encodeText, renderFlow } from "../../plugins/pes/skills/statechart/scripts/lean/backends/mermaid.ts";
+import type { Flow, FlowShape } from "../../plugins/pes/skills/statechart/scripts/lean/ir.ts";
 
 type RenderFn = (
   text: string,
@@ -20,7 +20,7 @@ const PELE_OPTS = { limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const corpus = path.join(here, "lean-corpus");
-const guide = fs.readFileSync(path.join(here, "../../references/render.md"), "utf8");
+const guide = fs.readFileSync(path.join(here, "../../plugins/pes/skills/statechart/scripts/../references/render.md"), "utf8");
 const cssMatch = guide.match(/```css\n([\s\S]*?)```/);
 assert.ok(cssMatch, "references/render.md has no css block");
 const theme = cssMatch[1];

@@ -38,9 +38,15 @@ test("skill and prompt changes run core distribution validation and upstream reg
   assert.deepEqual(result.nodeMatrix, ["20"]);
 });
 
-test("statechart changes select the maintainer suite and both Node versions", () => {
+test("statechart runtime changes select the maintainer suite, upstream, and both Node versions", () => {
   const result = selectSuites(["plugins/pes/skills/statechart/scripts/pipeline.ts"]);
   assert.deepEqual(result.requiredJobs, [CORE, UPSTREAM, STATECHART]);
+  assert.deepEqual(result.nodeMatrix, ["20", "22"]);
+});
+
+test("statechart test changes select the maintainer suite without upstream regeneration", () => {
+  const result = selectSuites(["tests/statechart/chart.test.ts"]);
+  assert.deepEqual(result.requiredJobs, [CORE, STATECHART]);
   assert.deepEqual(result.nodeMatrix, ["20", "22"]);
 });
 
@@ -87,12 +93,33 @@ test("codex-hooks.json selects both platform suites because it carries both comm
   assert.deepEqual(result.nodeMatrix, ["20", "22"]);
 });
 
-test("shared dependency changes select upstream without unrelated suites", () => {
-  const result = selectSuites(["tools/frozen-hooks.json"]);
-  assert.deepEqual(result.requiredJobs, [CORE, UPSTREAM]);
-  assert.deepEqual(result.nodeMatrix, ["20", "22"]);
-  assert.ok(!result.requiredJobs.includes(STATECHART));
-  assert.ok(!result.requiredJobs.includes(WATCH_PR));
+test("shared installer and hook-trust dependencies select both platform suites", () => {
+  for (const path of ["tools/plugin.mjs", "tools/frozen-hooks.json"]) {
+    const result = selectSuites([path]);
+    assert.deepEqual(result.requiredJobs, [CORE, UPSTREAM, MACOS, WINDOWS], path);
+    assert.deepEqual(result.nodeMatrix, ["20", "22"], path);
+    assert.ok(!result.requiredJobs.includes(STATECHART), path);
+    assert.ok(!result.requiredJobs.includes(WATCH_PR), path);
+  }
+});
+
+test("session-start-context.md is treated as a direct input to both hook adapters", () => {
+  const result = selectSuites(["plugins/pes/hooks/session-start-context.md"]);
+  assert.deepEqual(result.requiredJobs, [CORE, UPSTREAM, MACOS, WINDOWS]);
+  assert.deepEqual(result.nodeMatrix, ["20"]);
+});
+
+test("Windows hook test inputs select the Windows parser and adapter", () => {
+  assert.deepEqual(jobs("tools/test-windows.ps1"), [CORE, WINDOWS]);
+  for (const path of [
+    ".claude-plugin/marketplace.json",
+    "plugins/pes/.claude-plugin/plugin.json",
+    "plugins/pes/.codex-plugin/plugin.json",
+    "plugins/pes/.antigravity-plugin/plugin.json",
+  ]) {
+    const result = selectSuites([path]);
+    assert.deepEqual(result.requiredJobs, [CORE, UPSTREAM, WINDOWS], path);
+  }
 });
 
 test("upstream-managed prose changes select upstream but stay on Node 20", () => {
@@ -209,6 +236,20 @@ test("preserved PES-owned files do not select upstream regeneration", () => {
   const installer = selectSuites(["tools/install/antigravity.mjs"]);
   assert.deepEqual(installer.requiredJobs, [CORE, MACOS, WINDOWS]);
   assert.ok(!installer.requiredJobs.includes(UPSTREAM));
+
+  const kiro = selectSuites(["tools/install/kiro.mjs"]);
+  assert.deepEqual(kiro.requiredJobs, [CORE, MACOS, WINDOWS]);
+  assert.ok(!kiro.requiredJobs.includes(UPSTREAM));
+
+  const progress = selectSuites([
+    "plugins/pes/skills/pes-mode/scripts/live-progress/progress.mjs",
+  ]);
+  assert.deepEqual(progress.requiredJobs, [CORE]);
+  assert.deepEqual(progress.nodeMatrix, ["20", "22"]);
+
+  const icon = selectSuites(["plugins/pes/assets/pes-icon.png"]);
+  assert.deepEqual(icon.requiredJobs, [CORE]);
+  assert.deepEqual(icon.nodeMatrix, ["20"]);
 });
 
 test("the selector preserved list matches tools/sync-upstream.mjs", () => {
@@ -234,9 +275,8 @@ test("documentation, license, and config changes stay on Node 20", () => {
   }
 });
 
-test("managed manifests and fixtures select upstream without platform suites", () => {
+test("managed fixtures and non-Windows manifests select upstream without platform suites", () => {
   for (const path of [
-    ".claude-plugin/marketplace.json",
     ".agents/plugins/marketplace.json",
     "tools/fixtures/t3-pstack.json",
     "plugins/pes/models.json",
@@ -256,9 +296,9 @@ test("platform-specific installer branches select only the platforms they affect
 });
 
 test("assets and non-code fixtures do not trigger the Node 22 compatibility job", () => {
-  assert.deepEqual(selectSuites(["plugins/pes/assets/pstack-icon.png"]).nodeMatrix, ["20"]);
+  assert.deepEqual(selectSuites(["plugins/pes/assets/pes-icon.png"]).nodeMatrix, ["20"]);
   assert.deepEqual(
-    selectSuites(["plugins/pes/skills/statechart/scripts/test/corpus/Counter/Counter.tla"])
+    selectSuites(["tests/statechart/corpus/Counter/Counter.tla"])
       .nodeMatrix,
     ["20"],
   );

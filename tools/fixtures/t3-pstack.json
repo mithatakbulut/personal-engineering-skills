@@ -170,7 +170,7 @@
     "",
     "## License",
     "",
-    "MIT. Original pstack © 2026 Lauren Tan; imported cursor-team-kit and thermos skills © 2026 Cursor; T3 modifications © 2026 Christian Bager Bach Houmann. See [NOTICE.md](https://github.com/chhoumann/t3-pstack/blob/main/NOTICE.md)."
+    "MIT. Original pstack \u00a9 2026 Lauren Tan; imported cursor-team-kit and thermos skills \u00a9 2026 Cursor; T3 modifications \u00a9 2026 Christian Bager Bach Houmann. See [NOTICE.md](https://github.com/chhoumann/t3-pstack/blob/main/NOTICE.md)."
   ],
   "plugins/pstack/agents/poteto-agent.md": [
     "You are operating as poteto-mode's full agent style. The chat that receives `/poteto-mode` owns the playbook, the todo list, and every `delegate_task` call. You are one of its delegates. Read the `poteto-mode` skill's `SKILL.md` in full before doing any work, including its inline Principles index. Use the absolute path your parent gave you. With no path, before any other work, search the harness's plugin directory (`~/.claude/plugins/` on Claude Code, `${CODEX_HOME:-~/.codex}/plugins/` on Codex, `${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/*/config/plugins/t3-pstack/` on Antigravity, and `${KIRO_HOME:-~/.kiro}/t3-pstack/` on Kiro) for a file whose path ends in `skills/poteto-mode/SKILL.md`. If more than one file matches, use the copy whose plugin manifest (`.claude-plugin/plugin.json` or `.codex-plugin/plugin.json`) has the highest `version`. Your skill catalog hides this skill, so a missing catalog entry does not mean pstack is absent. If no such file exists, stop and tell your parent. Navigate to a leaf `principle-*` skill whenever you apply that principle."
@@ -251,12 +251,15 @@
     "`/poteto-mode` matches the task to a playbook, copies the playbook's steps into the todo list, and runs the other skills as the steps need them. A good prompt states the goal and how to tell it's done. It doesn't list skills, because a hand-written sequence tends to drop or reorder steps the playbook would keep. Read [`references/prompting.md`](references/prompting.md) before you help word one. [Guide page 2](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/02-poteto-mode.md) has examples."
   ],
   "plugins/pstack/skills/poteto-mode/SKILL.md": [
+    "",
+    "## Playbooks",
+    "",
     "- Shipping UI / IDE / CLI → the matching control skill. That is the project's verify skill when it has one (`/create-verification-skill` makes one). Otherwise web UIs run through T3's `preview_*` tools, simulators through T3's `device_*` tools, and CLIs and TUIs through their own commands. The evidence is the artifact, such as a `preview_snapshot` saved with `save: true`, a recording, or the real output.",
     "- PR status → the **Babysit** playbook. Landing a green stack → the **Shipping** playbook.",
     "",
     "**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages.",
     "",
-    "**Session overrides:** \"Don't stop\" / \"going to bed\" / \"run until done\" / \"be fully autonomous\" → keep going.",
+    "**Session overrides:** \"Don't stop\" / \"going to bed\" / \"run until done\" / \"be fully autonomous\" \u2192 keep going.",
     "",
     "**Match the model to the job.** Start from the role's line or default, keep its family, and set the level the job needs with the entry's reasoning option (`effort` on Claude, `reasoningEffort` on Codex and Grok, `thought_level` on Antigravity). The `/setup-pstack` budget sets each role's starting level. Panel seats keep their listed level. Raise any other role one step, up to xhigh, for the hardest or subtlest work, lower it one step for judgment, and two or more steps for routine work. No role runs above xhigh. Opus 5.5 runs at standard speed, so leave out `fastMode`, which on T3 is a priced fast mode. Verification always runs on the `swarm workers` entry (default in the **swarm** skill's Models section). A Gemini seat runs at an `xhigh` reasoning level unless its line names another level. If `delegate_task` rejects an entry, never pass it again. Fall back to the role's line or default, then the calling skill's fallback, then another target of the same family from `orchestrator_capabilities`, then omit `target`. Say so.",
     "",
@@ -377,7 +380,9 @@
     "",
     "  const origin = npxOrigin(packageRoot) ?? HOME_REPO;",
     "",
-    "  const report = { command, version: facts.version, source: source.arg, settings: { ...settings, checks: secretChecks }, homes: [] };"
+    "  const report = { command, version: facts.version, source: source.arg, settings: { ...settings, checks: secretChecks }, homes: [] };",
+    "import { discoverHomes } from \"./install/homes.mjs\";",
+    "      if (command !== \"doctor\") row.steps = await harness.install(target, context);"
   ],
   "tools/install/antigravity.mjs": [
     "// Antigravity: T3 starts each antigravity instance on Antigravity CLI 1.5.0 or",
@@ -616,5 +621,30 @@
     "### 8. Offer a formal verification skill (optional)",
     "",
     "Check whether the project already has a formal verification skill (a project skill that runs a model checker, a proof, or another verifier against the code). If not, offer once: \"want a formal verification skill, so agents can prove a key property of your code holds in every case in scope, not only the cases tests reach? I can generate one with /create-formal-verification-skill.\" On yes, read [`../create-formal-verification-skill/SKILL.md`](../create-formal-verification-skill/SKILL.md) from this file and follow it. Do not call the Skill tool for it, since that tool refuses a skill only the user may invoke. On no, move on without pushing."
+  ],
+  "plugins/pstack/skills/get-pr-comments/SKILL.md": [
+    "---",
+    "name: get-pr-comments",
+    "description: Fetch and summarize review comments from the active pull request",
+    "---",
+    "",
+    "# Get PR comments",
+    "",
+    "## Trigger",
+    "",
+    "Need a concise, actionable summary of feedback on the active pull request.",
+    "",
+    "## Workflow",
+    "",
+    "1. Resolve the active PR for the current branch.",
+    "2. Fetch review comments and discussion comments.",
+    "3. Group feedback by severity and actionability.",
+    "4. Return a concise action list.",
+    "",
+    "## Output",
+    "",
+    "- Grouped feedback summary",
+    "- Action list ordered by priority",
+    "- Open questions that still need clarification"
   ]
 }

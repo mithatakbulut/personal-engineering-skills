@@ -29,6 +29,11 @@ export const ALL_JOBS = [CORE, UPSTREAM, STATECHART, WATCH_PR, MACOS, WINDOWS];
 // regeneration job.
 export const PRESERVED_FILES = [
   "plugins/pes/README.md",
+  "plugins/pes/assets/pes-icon.png",
+  "plugins/pes/skills/pes-mode/playbooks/autopilot-stack.md",
+  "plugins/pes/skills/pes-mode/scripts/live-progress/progress.mjs",
+  "plugins/pes/skills/pes-mode/scripts/live-progress/progress.test.mjs",
+  "plugins/pes/skills/pes-mode/scripts/live-progress/README.md",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.mjs",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs",
   "plugins/pes/skills/pr-visual-evidence/SKILL.md",
@@ -36,6 +41,7 @@ export const PRESERVED_FILES = [
   "plugins/pes/skills/pr-visual-evidence/scripts/evidence.mjs",
   "plugins/pes/skills/pr-visual-evidence/scripts/evidence.test.mjs",
   "tools/install/antigravity.mjs",
+  "tools/install/kiro.mjs",
 ];
 
 // CI infrastructure and shared critical components. A change here invalidates
@@ -82,7 +88,10 @@ const UPSTREAM_PATTERNS = [
   /^(?:THIRD_PARTY_NOTICES\.md|LICENSE(?:$|[-.]))/,
 ];
 
-const STATECHART_PATTERNS = [/^plugins\/pes\/skills\/statechart\//];
+const STATECHART_PATTERNS = [
+  /^plugins\/pes\/skills\/statechart\//,
+  /^tests\/statechart\//,
+];
 
 const WATCH_PR_PATTERNS = [
   /^plugins\/pes\/skills\/pes-mode\/scripts\/watch-pr\//,
@@ -94,8 +103,9 @@ const WATCH_PR_PATTERNS = [
 // its cost when executable platform code changes.
 const MACOS_PATTERNS = [
   /^tools\/install(?:\/|\.mjs$)/,
-  /^tools\/backup\.mjs$/,
-  /^plugins\/pes\/hooks\/(?:hooks\.json|session-start\.sh|codex-hooks\.json)$/,
+  /^tools\/(?:backup|plugin)\.mjs$/,
+  /^tools\/frozen-hooks\.json$/,
+  /^plugins\/pes\/hooks\/(?:hooks\.json|session-start\.sh|codex-hooks\.json|session-start-context\.md)$/,
   /^plugins\/pes\/hooks\.json$/,
   /^plugins\/pes\/skills\/pes-setup\/scripts\//,
 ];
@@ -104,8 +114,10 @@ const MACOS_PATTERNS = [
 // branches. The Unix hook and hooks.json do not select it.
 const WINDOWS_PATTERNS = [
   /^tools\/install(?:\/|\.mjs$)/,
-  /^tools\/test-windows\.ps1$/,
-  /^plugins\/pes\/hooks\/(?:codex-hooks\.json|session-start\.ps1)$/,
+  /^tools\/(?:test-windows\.ps1|plugin\.mjs|frozen-hooks\.json)$/,
+  /^plugins\/pes\/hooks\/(?:codex-hooks\.json|session-start\.ps1|session-start-context\.md)$/,
+  /^\.claude-plugin\/marketplace\.json$/,
+  /^plugins\/pes\/\.(?:claude|codex|antigravity)-plugin\/plugin\.json$/,
 ];
 
 // Extensions whose changes can affect Node 20/22 compatibility. Shell and
