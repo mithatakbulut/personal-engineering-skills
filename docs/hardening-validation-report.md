@@ -5,7 +5,7 @@
 audit findings, and establish a reproducible verification path. No new skills,
 no product features, no change to the active global installation.
 **Baseline:** `main` at `1881081`. `PR #1` `b987a47`. `PR #2` `c0dfdd5`.
-**Verified commit:** `1c96b41` (the only later change is this report).
+**Verified commit:** `1c96b41` (every later commit changes only this report).
 **Status of the active global PES installation:** not modified.
 
 ---
@@ -230,18 +230,19 @@ Test inventory (30):
 
 ## 6. GitHub Actions
 
-**Blocked by an infrastructure outage.** At the time of writing, GitHub reports
-`Actions -> major_outage` on `githubstatus.com`. The repository has Actions
-enabled, the workflow file is present on the pull-request head, and GitHub has
-created the PR merge commit, but no workflow is registered and no run exists
-(`actions/workflows` and `actions/runs` both return `total_count: 0`).
-`GET /repos/.../actions/workflows/ci.yml` returns 404, which is what a
-repository whose workflows have never been indexed reports.
+**Blocked.** During this pass GitHub reported `Actions -> major_outage`. After
+the service recovered, the repository still registered no workflow at all
+(`actions/workflows` and `actions/runs` both return `total_count: 0`), including
+after a fresh push to the pull-request branch. The workflow exists on the
+branch, the PR merge commit contains it, and `GET .../actions/workflows/ci.yml`
+returns 404, so GitHub has never indexed it. In this repository a workflow that
+exists only on a non-default branch is not registered: the first run can only
+happen once it reaches `main`.
 
-The workflow will be re-checked and the run IDs added here once Actions
-recovers. No CI claim is made until then. By explicit owner decision this
-branch was pushed and delivered without waiting for a CI result; the workflow
-is committed and runs on the next push once the service is healthy.
+That makes CI verification a post-merge step, and this pass did not merge:
+merging was authorised only after CI was green, and CI cannot run before the
+merge. The workflow is committed and ready; it runs on the merge push to
+`main`. No CI result is claimed, and `CI_VERIFIED` is `NO`.
 
 ---
 
@@ -314,7 +315,7 @@ side-chat save helper in PR #3, not from this work.)
 | `CODE_COMPLETE` | YES |
 | `UPSTREAM_REGENERATION_VERIFIED` | YES |
 | `INSTALLER_SAFETY_VERIFIED` | YES |
-| `CI_VERIFIED` | NO — GitHub Actions outage; no run exists |
-| `PR #2 MERGED` | NO — left open; merging waits on CI |
+| `CI_VERIFIED` | NO — workflow not registered on a non-default branch; first run is the post-merge push |
+| `PR #2 MERGED` | NO — left open on this branch; merging waits on CI |
 | `GLOBAL_UPDATE_READY` | NO — CI is a precondition |
 | `GLOBAL_INSTALLATION_UNCHANGED` | YES |
