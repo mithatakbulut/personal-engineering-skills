@@ -158,3 +158,41 @@ When ready to apply these hardened changes to the existing global PES installati
    ```
 3. **Rollback if needed**:
    - Restore the backed-up directories/files from `$BACKUP_DIR` (or re-run `node tools/install.mjs install --source <previous-commit-checkout>`).
+
+---
+
+## 8. Open-Source Attribution, Licensing, & Provenance Audit
+
+### Findings
+
+1. **Corrupted attribution in namespace transform (`tools/sync-upstream.mjs`)**: Blind global replacements (`pstack` -> `pes`, `t3-pstack` -> `pes`, `poteto-mode` -> `pes-mode`, `Christian Bager Bach Houmann` -> `PES Maintainers (derived from Christian Bager Bach Houmann's pes)`) rewrote upstream project names and URLs inside attribution statements, licenses, manifests, and skill guide links.
+2. **Misleading manifest & README phrasing**: `.claude-plugin/marketplace.json`, `plugins/pes/.claude-plugin/plugin.json`, `plugins/pes/.codex-plugin/plugin.json`, `plugins/pes/.antigravity-plugin/plugin.json`, and `plugins/pes/README.md` contained phrases such as `"Lauren Tan's pes"`, `"Original pes by Lauren Tan"`, and `"PES Maintainers (derived from Christian Bager Bach Houmann's pes)"`.
+3. **Broken upstream & notice links**:
+   - `plugins/pes/README.md` linked to `https://github.com/cursor/plugins/tree/main/pes` and nonexistent `SECURITY.md` / `NOTICE.md` files.
+   - `plugins/pes/skills/pes-help/SKILL.md` linked to `https://github.com/cursor/plugins/blob/main/pes/docs/guide/...` and `02-pes-mode.md`.
+   - `plugins/pes/skills/pes-mode/references/licenses/NOTICE.md` linked to `cursor/plugins/.../pes`, `michael-denyer/pes-claude`, and nonexistent `NOTICE.md` / `CHANGES.md` files.
+4. **Missing `tstack` MIT license in standalone plugin**: `plugins/pes/` and `plugins/pes/skills/pes-mode/references/licenses/` omitted `LICENSE-tstack` (`vendor/tstack/LICENSE`), and `plugins/pes/THIRD_PARTY_NOTICES.md` linked to `vendor/tstack/LICENSE` outside the standalone plugin directory.
+5. **Corrupted packaged license & asset provenance**:
+   - `plugins/pes/skills/pes-mode/references/licenses/LICENSE` had `Copyright (c) 2026 Christian Bager Bach Houmann` overwritten.
+   - `plugins/pes/.codex-plugin/plugin.json` and `plugins/pes/.antigravity-plugin/plugin.json` referenced nonexistent `assets/pes-icon.png` instead of the inherited `assets/pstack-icon.png`, and `plugins/pes/assets/pstack-icon.prompt.txt` rewrote `pstack-claude` to `pes-claude`.
+   - `plugins/pes/skills/pes-mode/scripts/watch-pr/verdicts.test.ts` rewrote `pstack-claude` / `t3-pstack` in its attribution header.
+
+### Fixes Applied
+
+- **Root `README.md` & `plugins/pes/README.md`**: Explicitly describe PES as a derivative distribution maintained by `PES Maintainers`, built on Lauren Tan's `pstack`, Cursor's `cursor-team-kit` and `thermos`, Christian Bager Bach Houmann's `t3-pstack` (incorporating Michael Denyer's `pstack-claude` and Sergey Chilingaryan's `jutsu`), and selected skills from `t3dotgg/tstack`. Clearly distinguish upstream capabilities from PES-specific contributions (`config/policy.md`, serial/no-merge/no-fallback overlays, `tstack` bundle, `sync-upstream.mjs`, `validate-pes.mjs`, `uninstall`/rollback hardening).
+- **Manifests (`.claude-plugin/marketplace.json`, `plugins/pes/.{claude,codex,antigravity}-plugin/plugin.json`)**: Identify `PES Maintainers` as distribution maintainers, use accurate derivative descriptions, and point `composerIcon`/`logo` to `assets/pstack-icon.png`.
+- **Licenses & Notices (`THIRD_PARTY_NOTICES.md`, `plugins/pes/THIRD_PARTY_NOTICES.md`, `plugins/pes/LICENSE-tstack`, `plugins/pes/skills/pes-mode/references/licenses/*`)**:
+  - Verified `LICENSE`, `LICENSE-cursor-team-kit`, `LICENSE-thermos`, and `vendor/tstack/LICENSE` byte-for-byte against pinned upstream checkouts (`chhoumann/t3-pstack@a3647e53ad32e4139d4a26ecaba31624118889af` and `t3dotgg/tstack@11e37a74d0a6868c121cd0910ab2b3bd9873b92a`).
+  - Added `LICENSE-tstack` to `plugins/pes/` and `plugins/pes/skills/pes-mode/references/licenses/`, restored `references/licenses/LICENSE`, preserved upstream `NOTICE.md` / `NOTICE-skills.md` details (including `pstack-claude` PRs `#95`, `#97`, `#153`, `#271`, `#277` and `sergchil/jutsu`), and explicitly attributed inherited icon assets (`icon.png`, `pstack-icon.png`, `pstack-icon.prompt.txt`).
+- **Upstream URLs & Headers (`pes-help/SKILL.md`, `verdicts.test.ts`, `pstack-icon.prompt.txt`)**: Restored original upstream URLs and attribution comments.
+- **Sync & Automated Validation (`tools/sync-upstream.mjs`, `tools/validate-pes.mjs`, `tools/test-hardening.mjs`)**:
+  - Updated `tools/sync-upstream.mjs` to protect upstream URLs, attribution headers, and license files during sync, and to copy `LICENSE-tstack` and clean manifests/notices deterministically.
+  - Extended `tools/validate-pes.mjs` to verify license byte parity, required provenance entries, absence of corrupted attribution/URLs, manifest asset/agent/hook paths, and local markdown links.
+  - Added regression tests in `tools/test-hardening.mjs` covering `sync-upstream.mjs` attribution preservation and `validate-pes.mjs` failure detection.
+
+### Audit Verification
+
+- `node tools/validate-pes.mjs`: **PASSED** (`PES validation PASSED: 70 skills, version 0.1.0, zero stale identifiers or broken links.`).
+- `node --test tools/test-hardening.mjs`: **10/10 PASSED** (`0` failed, `0` skipped).
+- Clean upstream sync re-run against pinned `t3-pstack` (`a3647e5`) and `tstack` (`11e37a7`) checkouts reproduced the corrected release files deterministically.
+- Global PES installation remained untouched.

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -79,6 +80,79 @@ test("P1 Sync: transformText preserves activation, bypass, overrides, opt-out, a
   assert.match(mode, /narrowly scoped to the specific PR\(s\)/);
   assert.match(mode, /No automatic model fallback by default/);
   assert.match(mode, /max_active_workers: 1/);
+});
+
+test("Sync renames local skill references and preserves upstream project names and links", () => {
+  const credits = [
+    "Copyright (c) 2026 Christian Bager Bach Houmann",
+    "Derived from pstack by Lauren Tan and carried by t3-pstack.",
+    "[pstack](https://github.com/cursor/plugins/tree/main/pstack)",
+    "[Guide](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/02-poteto-mode.md)",
+    "https://github.com/chhoumann/t3-pstack/blob/main/NOTICE.md",
+    "https://github.com/michael-denyer/pstack-claude/pull/95",
+    "https://github.com/sergchil/jutsu",
+    "https://github.com/t3dotgg/tstack",
+    "cursor/plugins/pstack and chhoumann/t3-pstack",
+  ].join("\n");
+  const input = "Start with /t3-pstack:poteto-mode.\n" + credits;
+  assert.equal(
+    transformText(input, "skills/pes-help/SKILL.md"),
+    "Start with /pes:pes-mode.\n" + credits,
+  );
+});
+
+test("Sync preserves license references, the icon prompt, and the verdict attribution header", () => {
+  const legal = "Copyright (c) 2026 Christian Bager Bach Houmann\r\n" +
+    "t3-pstack and pstack-claude distribute the poteto-mode skill.\r\n";
+  for (const file of ["LICENSE", "LICENSE-tstack", "NOTICE.md", "upstream/details.txt"]) {
+    assert.equal(transformText(legal, "skills/pes-mode/references/licenses/" + file), legal);
+  }
+  const prompt = "Asset type: plugin icon for pstack-claude.\nSource filename: pstack-icon.png.\n";
+  assert.equal(transformText(prompt, "assets/pstack-icon.prompt.txt"), prompt);
+  const header = "// Michael Denyer's watch-pr fixes from pstack-claude, carried by t3-pstack:\n";
+  const verdicts = "skills/pes-mode/scripts/watch-pr/verdicts.test.ts";
+  assert.equal(transformText(header + "// t3-pstack test\n", verdicts), header + "// pes test\n");
+});
+
+test("Release validation rejects damaged licenses, attribution, and links", async () => {
+  await withTempDir(async (tmp) => {
+    mkdirSync(join(tmp, "tools"));
+    for (const path of [
+      "LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos", "THIRD_PARTY_NOTICES.md",
+      "README.md", "VERSION", "upstream.lock.yaml", "config", "docs", ".claude-plugin",
+      ".agents", "plugins", "vendor", "tools/sync-upstream.mjs", "tools/validate-pes.mjs",
+    ]) {
+      cpSync(join(ROOT, path), join(tmp, path), { recursive: true });
+    }
+    const validate = () => spawnSync(process.execPath, ["tools/validate-pes.mjs"], {
+      cwd: tmp, encoding: "utf8",
+    });
+    const healthy = validate();
+    assert.equal(healthy.status, 0, healthy.stderr);
+
+    rmSync(join(tmp, "plugins/pes/LICENSE-tstack"));
+    writeFileSync(join(tmp, "plugins/pes/skills/pes-mode/references/licenses/LICENSE"), "license was rewritten\n");
+    const readme = join(tmp, "plugins/pes/README.md");
+    writeFileSync(readme, readFileSync(readme, "utf8") +
+      "\n[Bad link][missing]\n\n[missing]: ./missing%20page.md#section\n" +
+      "\n[Bad upstream link](https://github.com/cursor/plugins/tree/main/pes)\n");
+    rmSync(join(tmp, "plugins/pes/assets/pstack-icon.png"));
+    rmSync(join(tmp, "plugins/pes/agents/pes-agent.md"));
+    rmSync(join(tmp, "plugins/pes/hooks/session-start.ps1"));
+    const broken = validate();
+    assert.equal(broken.status, 1, broken.stderr);
+    for (const message of [
+      "Missing required file: plugins/pes/LICENSE-tstack",
+      "references/licenses/LICENSE: license differs from LICENSE",
+      "broken link ./missing%20page.md#section",
+      "corrupted upstream attribution or URL: cursor/plugins/tree/main/pes",
+      "missing file ./assets/pstack-icon.png",
+      "missing file ./agents/pes-agent.md",
+      "missing file hooks/session-start.ps1",
+    ]) {
+      assert.ok(broken.stderr.includes(message), broken.stderr);
+    }
+  });
 });
 
 test("P0 Uninstall: preserves user config, models.md, custom skills, and non-PES symlinks", async () => {

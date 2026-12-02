@@ -5,13 +5,18 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
+import { basename, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const VERSION = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
 const LOCK_TEXT = readFileSync(join(ROOT, "upstream.lock.yaml"), "utf8");
+const PES_REPO = "mithatakbulut/personal-engineering-skills";
+const PES_URL = `https://github.com/${PES_REPO}`;
+const PES_AUTHOR = { name: "PES Maintainers", url: "https://github.com/mithatakbulut" };
+const PES_DESCRIPTION = "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.";
+const LICENSES = ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos"];
 
 const TEXT_EXTS = new Set([".md", ".mjs", ".js", ".ts", ".json", ".sh", ".ps1", ".yaml", ".yml", ".txt", ""]);
 
@@ -33,29 +38,55 @@ function verifyCheckout(dir, expected, allowUnpinned, name) {
 }
 
 export function transformText(text, relPath) {
+  if (/(?:^|\/)references\/licenses\//.test(relPath) ||
+      /^(?:LICENSE|NOTICE|THIRD_PARTY_NOTICES)(?:[.-]|$)/.test(basename(relPath)) ||
+      relPath === "assets/pstack-icon.prompt.txt" || relPath === "README.md") {
+    return text;
+  }
+
   let out = text;
+  if (relPath === "skills/pes-help/SKILL.md") {
+    // These destinations document how to use the installed distribution.
+    out = out.replace(
+      /^(1\. Install t3-pstack per its \[README\]\(|Installing changes nothing[^\n]*?The \[README\]\()https:\/\/github\.com\/chhoumann\/t3-pstack/gm,
+      (_, label) => label + PES_URL,
+    ).replace(
+      "https://github.com/chhoumann/t3-pstack/blob/main/plugins/pstack/",
+      PES_URL + "/blob/main/plugins/pes/",
+    ).replace(
+      /npx -y github:chhoumann\/t3-pstack(?= install)/g,
+      "npx -y github:" + PES_REPO,
+    ).replace(
+      "t3-pstack is pstack rewritten for T3 Code,",
+      "PES builds on pstack and t3-pstack for T3 Code,",
+    );
+  } else if (relPath === "tools/install.mjs" || relPath === "tools/install/common.mjs") {
+    out = out.replace(
+      /(^export const HOME_REPO = "|npx -y github:)chhoumann\/t3-pstack/gm,
+      (_, prefix) => prefix + PES_REPO,
+    );
+  }
 
-  // 1. Specific identifiers & paths first
-  out = out.replace(/chhoumann\/t3-pstack/g, "mithatakbulut/personal-engineering-skills");
-  out = out.replace(/https:\/\/github\.com\/chhoumann\b/g, "https://github.com/mithatakbulut");
-  out = out.replace(/Christian Bager Bach Houmann/g, "PES Maintainers (derived from Christian Bager Bach Houmann's t3-pstack)");
-  out = out.replace(/t3-pstack-models\.md/g, "pes-models.md");
-  out = out.replace(/\.t3-pstack-install\.json/g, ".pes-install.json");
-  out = out.replace(/t3-pstack@t3-pstack/g, "pes@pes");
-  out = out.replace(/plugins\/pstack/g, "plugins/pes");
-  out = out.replace(/t3-pstack/g, "pes");
-
-  // 2. Renamed skills & agent
-  out = out.replace(/poteto-mode/g, "pes-mode");
-  out = out.replace(/Poteto [Mm]ode/g, "PES Mode");
-  out = out.replace(/poteto's agent style/g, "PES agent style");
-  out = out.replace(/Use for poteto,/g, "Use for PES,");
-  out = out.replace(/setup-pstack/g, "pes-setup");
-  out = out.replace(/Setup pstack/g, "PES Setup");
-  out = out.replace(/poteto-help/g, "pes-help");
-  out = out.replace(/poteto-agent/g, "pes-agent");
-  out = out.replace(/pstack-models\.md/g, "pes-models.md");
-  out = out.replace(/pstack/g, "pes");
+  // Rename the installed namespace and preserve attribution, URLs, and repo slugs.
+  const provenance = /Copyright|©|\(c\)\s+\d{4}|Lauren Tan|Michael Denyer|Christian Bager Bach Houmann|Sergey Chilingaryan|Theo Browne|\b(?:derived from|ported from|inherited from|builds on|based on|carried by|adapted from|upstream source|originally from)\b|\bcredits?:/i;
+  const references = /((?:\[[^\]\n]*\]\()?https?:\/\/[^\s<>"'`]+|(?:cursor\/plugins|chhoumann|michael-denyer|sergchil|t3dotgg)\/[\w./#-]+|\bpstack-claude\b)/;
+  const hasVerdictHeader = relPath === "skills/pes-mode/scripts/watch-pr/verdicts.test.ts";
+  out = out.split("\n").map((line, index) => {
+    if ((hasVerdictHeader && index === 0) || provenance.test(line)) return line;
+    return line.split(references).map((part, i) => i % 2 ? part : part
+      .replace(/(?:t3-)?pstack-models\.md/g, "pes-models.md")
+      .replace(/\bt3-pstack\b/g, "pes")
+      .replace(/poteto-mode/g, "pes-mode")
+      .replace(/Poteto [Mm]ode/g, "PES Mode")
+      .replace(/poteto's agent style/g, "PES agent style")
+      .replace(/Use for poteto,/g, "Use for PES,")
+      .replace(/setup-pstack/g, "pes-setup")
+      .replace(/Setup pstack/g, "PES Setup")
+      .replace(/poteto-help/g, "pes-help")
+      .replace(/poteto-agent/g, "pes-agent")
+      .replace(/(?<![\w-])pstack(?![\w-])/g, "pes")
+    ).join("");
+  }).join("\n");
 
   // Installer local-checkout default + uninstall subcommand (PES-authored)
   if (relPath === "tools/install.mjs") {
@@ -84,9 +115,36 @@ export function transformText(text, relPath) {
   // 2b. PES policy & safety overlays (survive upstream sync deterministically)
   out = applyPesOverlays(out, relPath);
 
-  // 3. Version pins in manifests
-  if (relPath.endsWith("plugin.json") || relPath.endsWith("marketplace.json")) {
-    out = out.replace(/"version":\s*"[0-9]+\.[0-9]+\.[0-9]+[^"]*"/g, `"version": "${VERSION}"`);
+  if (relPath === ".claude-plugin/marketplace.json") {
+    const manifest = JSON.parse(out);
+    manifest.owner = PES_AUTHOR;
+    manifest.description = PES_DESCRIPTION;
+    const plugin = manifest.plugins.find(({ name }) => name === "pes");
+    plugin.description = PES_DESCRIPTION;
+    plugin.version = VERSION;
+    return JSON.stringify(manifest, null, 2) + "\n";
+  }
+  if (/^\.(?:claude|codex|antigravity)-plugin\/plugin\.json$/.test(relPath)) {
+    const manifest = JSON.parse(out);
+    manifest.version = VERSION;
+    manifest.description = PES_DESCRIPTION;
+    manifest.author = PES_AUTHOR;
+    manifest.homepage = PES_URL;
+    manifest.repository = PES_URL;
+    if (manifest.displayName) manifest.displayName = "Personal Engineering Skills (PES)";
+    if (relPath === ".codex-plugin/plugin.json") {
+      Object.assign(manifest.interface, {
+        displayName: "Personal Engineering Skills (PES)",
+        developerName: PES_AUTHOR.name,
+        longDescription: PES_DESCRIPTION,
+        websiteURL: PES_URL,
+        composerIcon: "./assets/pstack-icon.png",
+        logo: "./assets/pstack-icon.png",
+      });
+    } else if (relPath === ".antigravity-plugin/plugin.json") {
+      manifest.logo = "assets/pstack-icon.png";
+    }
+    return JSON.stringify(manifest, null, 2) + "\n";
   }
 
   return out;
@@ -149,11 +207,6 @@ function applyPesOverlays(out, relPath) {
     out = out.replace(
       "You are one of its delegates. Read the `pes-mode` skill's `SKILL.md` in full before doing any work",
       "You are one of its delegates and a leaf worker: do the work yourself, do not recursively activate `pes-mode` orchestration, and start no subagents (`delegate_task`, `invoke_subagent`) unless your brief explicitly names one. Read the `pes-mode` skill's `SKILL.md` in full before doing any work",
-    );
-  } else if (relPath === "hooks/session-start-context.md") {
-    out = out.replace(
-      "A step it says to delegate goes through `delegate_task` to that role's sheet entry, and the reply lists which provider and model ran each step. A `delegate_task` child is a leaf instead. It does the work itself and starts no subagent unless its brief names one.",
-      "A step it says to delegate goes through `delegate_task` to that role's exact sheet entry (`max_active_workers: 1` serial by default, no automatic model or effort fallback, stop at `PR_READY`), and the reply lists which provider and model ran each step. A `delegate_task` child is a leaf instead: it does the work itself, does not recursively activate `pes-mode` orchestration, and starts no subagent unless its brief explicitly names one.",
     );
   } else if (relPath === "skills/pes-mode/playbooks/shipping.md" && !out.includes("No-Merge Default (PES Policy)")) {
     out = out.replace(
@@ -397,8 +450,25 @@ function main() {
   const t3Sha = verifyCheckout(t3PstackDir, expectedSha("primary_port"), values["allow-unpinned"], "t3-pstack");
   const tstackSha = verifyCheckout(tstackDir, expectedSha("complementary_skills"), values["allow-unpinned"], "tstack");
 
-  // Rebuild plugins/pes cleanly
   const pluginDst = join(ROOT, "plugins", "pes");
+  const distributionFiles = ["README.md", "hooks/session-start-context.md"].map(
+    (file) => [file, readFileSync(join(pluginDst, file))],
+  );
+  const notice = readFileSync(join(ROOT, "THIRD_PARTY_NOTICES.md"), "utf8")
+    .replaceAll("(vendor/tstack/LICENSE)", "(LICENSE-tstack)");
+  const licenses = new Map();
+  for (const file of [...LICENSES, "LICENSE-tstack"]) {
+    const isTstack = file === "LICENSE-tstack";
+    const source = isTstack ? "vendor/tstack/LICENSE" : file;
+    const upstream = join(isTstack ? tstackDir : t3PstackDir, isTstack ? "LICENSE" : file);
+    const bytes = readFileSync(join(ROOT, source));
+    if (!bytes.equals(readFileSync(upstream))) {
+      throw new Error(`${source} differs from ${upstream}. Review the upstream license and update the local copy before syncing.`);
+    }
+    licenses.set(file, bytes);
+  }
+
+  // Rebuild plugins/pes cleanly.
   rmSync(pluginDst, { recursive: true, force: true });
   copyAndTransformTree(join(t3PstackDir, "plugins", "pstack"), pluginDst);
 
@@ -409,10 +479,15 @@ function main() {
     copyAndTransformTree(src, join(pluginDst, "skills", skill), `skills/${skill}`);
   }
 
-  // Preserve license & third-party notices inside plugins/pes as well
-  for (const file of ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos", "THIRD_PARTY_NOTICES.md"]) {
-    if (existsSync(join(ROOT, file))) cpSync(join(ROOT, file), join(pluginDst, file));
+  for (const [file, bytes] of distributionFiles) writeFileSync(join(pluginDst, file), bytes);
+  const skillLicenses = join(pluginDst, "skills", "pes-mode", "references", "licenses");
+  mkdirSync(skillLicenses, { recursive: true });
+  for (const [file, bytes] of licenses) {
+    writeFileSync(join(pluginDst, file), bytes);
+    writeFileSync(join(skillLicenses, file), bytes);
   }
+  writeFileSync(join(pluginDst, "THIRD_PARTY_NOTICES.md"), notice);
+  writeFileSync(join(skillLicenses, "NOTICE.md"), notice);
 
   // Marketplace manifests
   for (const rel of [".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"]) {
