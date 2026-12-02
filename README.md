@@ -2,6 +2,10 @@
 
 **Version `0.1.0`** — An independently installable, Git-versioned engineering skill distribution for [T3 Code](https://github.com/pingdotgg/t3code), supporting **Antigravity**, **Codex**, **Claude Code**, and **OpenCode** with serial execution (`max_active_workers: 1`), explicit model routing (`~/.config/pes/models.md`), and no-merge PR defaults (`PR_READY`).
 
+PES is a derivative distribution maintained by PES Maintainers. It inherits its engineering skills, playbooks, and agents from Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack) and Cursor's [cursor-team-kit](https://github.com/cursor/plugins/tree/main/cursor-team-kit) and [thermos](https://github.com/cursor/plugins/tree/main/thermos). Its T3 workflows and installer build on Christian Bager Bach Houmann's [t3-pstack](https://github.com/chhoumann/t3-pstack), which incorporates work from Michael Denyer's [pstack-claude](https://github.com/michael-denyer/pstack-claude) and Sergey Chilingaryan's [jutsu](https://github.com/sergchil/jutsu).
+
+PES adds the [policy overlay](config/policy.md), which defaults to one active worker (`max_active_workers: 1`), disables adaptive effort (`# adaptive effort: off`), forbids automatic fallback after a configured model is rejected, and stops PR delivery at `PR_READY` unless you authorize a merge. PES bundles the `file-pr`, `leaving-pr-comments`, and `babysit-pr` skills from [tstack](https://github.com/t3dotgg/tstack). It also adds [upstream sync](tools/sync-upstream.mjs), [distribution validation](tools/validate-pes.mjs), installer `uninstall`, and rollback hardening.
+
 ## Quick Start
 
 Install from a local checkout (Node 20+ required; no Bun or upstream cloning needed):
@@ -28,8 +32,9 @@ Upstream pins live in [upstream.lock.yaml](upstream.lock.yaml). Maintainers can 
 ```sh
 node tools/sync-upstream.mjs --t3-pstack <path> --tstack <path>
 node tools/validate-pes.mjs
+node --test tools/test-hardening.mjs
 ```
 
 ## License & Credits
 
-PES is MIT-licensed ([LICENSE](LICENSE)). It builds on MIT-licensed work by Lauren Tan (`cursor/plugins/pstack`), Cursor (`cursor-team-kit`, `thermos`), Christian Bager Bach Houmann (`chhoumann/t3-pstack`), Michael Denyer (`pstack-claude`), Sergey Chilingaryan (`jutsu`), and `t3dotgg/tstack`. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full attributions, commit hashes, and copyright notices.
+PES is MIT-licensed. See the [license](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md) for copyright notices and pinned upstream revisions.

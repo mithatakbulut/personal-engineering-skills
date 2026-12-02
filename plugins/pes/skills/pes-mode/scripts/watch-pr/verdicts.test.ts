@@ -1,4 +1,4 @@
-// Michael Denyer's watch-pr fixes from pes-claude, carried by pes:
+// Michael Denyer's watch-pr fixes from pstack-claude, carried by t3-pstack:
 // a PR that waits on a required review or another protection rule is not
 // READY (#95), a stale check fails instead of pending forever (#97), a
 // repository with no checks configured gets a verdict instead of retrying

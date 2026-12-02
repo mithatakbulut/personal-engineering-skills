@@ -1,29 +1,167 @@
 #!/usr/bin/env node
 // Deterministic PES distribution validator (zero external dependencies).
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const VERSION = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
-const PLUGIN = join(ROOT, "plugins", "pes");
+const PLUGIN_REL = "plugins/pes";
+const PLUGIN = join(ROOT, PLUGIN_REL);
+const LICENSE_REFS = PLUGIN_REL + "/skills/pes-mode/references/licenses";
 const errors = [];
 
-// 1. License & notice files
-for (const f of ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos", "THIRD_PARTY_NOTICES.md", "vendor/tstack/LICENSE"]) {
-  if (!existsSync(join(ROOT, f))) errors.push(`Missing required license/notice file: ${f}`);
+function requiredFile(rel) {
+  if (!statSync(join(ROOT, rel), { throwIfNoEntry: false })?.isFile()) {
+    errors.push("Missing required file: " + rel);
+    return undefined;
+  }
+  return readFileSync(join(ROOT, rel));
 }
 
-// 2. Version parity across manifests
-const versionFiles = [
-  ".claude-plugin/marketplace.json",
-  "plugins/pes/.claude-plugin/plugin.json",
-  "plugins/pes/.codex-plugin/plugin.json",
-  "plugins/pes/.antigravity-plugin/plugin.json",
+const CORRUPTED_ATTRIBUTION = /Lauren Tan['’]s\s+(?:\[)?pes\b|Original pes\b|Christian Bager Bach Houmann['’]s pes\b|PES Maintainers\s*\(derived from|\bpes-claude\b|\bpes-icon\.png\b|cursor\/plugins\/(?:(?:blob|tree)\/[^/\s]+\/)?pes\b|cursor\/plugins\/[^)\s]*\/02-pes-mode\.md|chhoumann\/pes\b|mithatakbulut\/personal-engineering-skills\/(?:blob|raw)\/[^/\s]+\/(?:NOTICE(?:-skills)?|CHANGES|SECURITY)\.md/i;
+
+function checkAttribution(rel, text) {
+  const corrupted = text.match(CORRUPTED_ATTRIBUTION);
+  if (corrupted) errors.push(rel + ": corrupted upstream attribution or URL: " + corrupted[0]);
+}
+
+// 1. License & notice files
+for (const file of ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos", "LICENSE-tstack"]) {
+  const source = file === "LICENSE-tstack" ? "vendor/tstack/LICENSE" : file;
+  const expected = requiredFile(source);
+  if (expected) checkAttribution(source, expected.toString("utf8"));
+  for (const dir of [PLUGIN_REL, LICENSE_REFS]) {
+    const rel = join(dir, file);
+    const bytes = requiredFile(rel);
+    if (bytes && expected && !bytes.equals(expected)) {
+      errors.push(rel + ": license differs from " + source);
+    }
+  }
+}
+
+const notices = [
+  "THIRD_PARTY_NOTICES.md",
+  PLUGIN_REL + "/THIRD_PARTY_NOTICES.md",
+  LICENSE_REFS + "/NOTICE.md",
 ];
-for (const rel of versionFiles) {
-  const data = JSON.parse(readFileSync(join(ROOT, rel), "utf8"));
-  const v = data.version ?? data.plugins?.[0]?.version;
-  if (v !== VERSION) errors.push(`${rel}: version ${v} != VERSION ${VERSION}`);
+const lock = readFileSync(join(ROOT, "upstream.lock.yaml"), "utf8");
+const pinnedCommits = Array.from(lock.matchAll(/^\s+commit:\s*([0-9a-f]{40})$/gm), ([, sha]) => sha);
+const [, cursorCommit] = pinnedCommits;
+const provenance = [
+  ...pinnedCommits,
+  ...["pstack", "cursor-team-kit", "thermos"].map((component) => "https://github.com/cursor/plugins/tree/" + cursorCommit + "/" + component),
+  "chhoumann/t3-pstack",
+  "michael-denyer/pstack-claude",
+  "sergchil/jutsu/commit/da9442422c72cc99442c1ce3500d2f2485234a31",
+  "t3dotgg/tstack",
+  ...[95, 97, 153, 271, 277].map((pr) => "https://github.com/michael-denyer/pstack-claude/pull/" + pr),
+  "plugins/pes/.claude-plugin/icon.png",
+  "plugins/pes/assets/pstack-icon.png",
+  "plugins/pes/assets/pstack-icon.prompt.txt",
+];
+const rootNotice = requiredFile(notices[0])?.toString("utf8");
+for (const rel of notices) {
+  const notice = rel === notices[0] ? rootNotice : requiredFile(rel)?.toString("utf8");
+  if (notice === undefined) continue;
+  if (rel === notices[0]) {
+    for (const reference of provenance) {
+      if (!notice.includes(reference)) errors.push(rel + ": missing provenance for " + reference);
+    }
+  } else if (rootNotice !== undefined && notice !== rootNotice.replaceAll("(vendor/tstack/LICENSE)", "(LICENSE-tstack)")) {
+    errors.push(rel + ": notice differs from " + notices[0]);
+  }
+}
+
+// Resolve links from the file that contains them, including packaged notices.
+const markdown = ["README.md", PLUGIN_REL + "/README.md", ...notices];
+const linkDestination = /(?:\]\([ \t]*|^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*)(?:<([^>\n]+)>|((?:\\[()]|[^()\s]|\([^()\s]*\))+))/gm;
+for (const rel of markdown) {
+  const text = requiredFile(rel)?.toString("utf8");
+  if (text === undefined) continue;
+  checkAttribution(rel, text);
+  for (const [, angle, bare] of text.matchAll(linkDestination)) {
+    const target = angle ?? bare;
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(target)) continue;
+    const path = decodeURIComponent(target.split(/[?#]/, 1)[0]).replace(/\\([()])/g, "$1");
+    if (!existsSync(resolve(ROOT, dirname(rel), path))) errors.push(rel + ": broken link " + target);
+  }
+}
+
+// 2. Manifest versions, distribution identity, and referenced paths
+function checkManifestPath(rel, base, path, kind = "file") {
+  const stat = typeof path === "string" && path
+    ? statSync(resolve(base, path), { throwIfNoEntry: false })
+    : undefined;
+  if (!(kind === "directory" ? stat?.isDirectory() : stat?.isFile())) {
+    errors.push(rel + ": missing " + kind + " " + path);
+  }
+}
+
+for (const rel of [
+  ".claude-plugin/marketplace.json",
+  ".agents/plugins/marketplace.json",
+  ...["claude", "codex", "antigravity"].map((host) => PLUGIN_REL + "/." + host + "-plugin/plugin.json"),
+]) {
+  const text = requiredFile(rel)?.toString("utf8");
+  if (text === undefined) continue;
+  checkAttribution(rel, text);
+  const data = JSON.parse(text);
+  if (data.plugins) {
+    for (const plugin of data.plugins) {
+      const source = typeof plugin.source === "string" ? plugin.source : plugin.source?.path;
+      checkManifestPath(rel, ROOT, source, "directory");
+      if (rel === ".claude-plugin/marketplace.json" && plugin.version !== VERSION) {
+        errors.push(rel + ": version " + plugin.version + " != VERSION " + VERSION);
+      }
+    }
+    if (rel === ".claude-plugin/marketplace.json" && data.owner?.name !== "PES Maintainers") {
+      errors.push(rel + ": owner.name must identify PES Maintainers");
+    }
+    continue;
+  }
+  if (data.version !== VERSION) errors.push(rel + ": version " + data.version + " != VERSION " + VERSION);
+  if (data.author?.name !== "PES Maintainers") errors.push(rel + ": author.name must identify PES Maintainers");
+  if (rel.includes("/.codex-plugin/") && data.interface?.developerName !== "PES Maintainers") {
+    errors.push(rel + ": interface.developerName must identify PES Maintainers");
+  }
+  for (const path of [
+    data.icon, data.logo, data.composerIcon, data.interface?.icon, data.interface?.logo,
+    data.interface?.composerIcon, ...(data.interface?.screenshots ?? []), ...(data.agents ?? []), data.hooks,
+  ]) {
+    if (path !== undefined) checkManifestPath(rel, PLUGIN, path);
+  }
+  if (data.skills !== undefined) checkManifestPath(rel, PLUGIN, data.skills, "directory");
+}
+
+for (const file of [".claude-plugin/icon.png", "assets/pstack-icon.png"]) {
+  checkManifestPath(PLUGIN_REL, PLUGIN, file);
+}
+for (const file of ["hooks.json", "hooks/hooks.json", "hooks/codex-hooks.json"]) {
+  const rel = join(PLUGIN_REL, file);
+  const text = requiredFile(rel)?.toString("utf8");
+  if (text === undefined) continue;
+  for (const [, script] of text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^\s"\\]+)/g)) {
+    checkManifestPath(rel, PLUGIN, script);
+  }
+}
+
+const pstackGuide = "https://github.com/cursor/plugins/blob/main/pstack/docs/guide/";
+for (const [file, expectedReferences] of [
+  ["assets/pstack-icon.prompt.txt", ["pstack-claude"]],
+  ["skills/pes-help/SKILL.md", [
+    "01-setup.md", "02-poteto-mode.md", "06-verify-and-ship.md", "07-overnight.md",
+    "08-principles.md", "09-make-it-yours.md", "10-recipes-and-pitfalls.md",
+  ].map((page) => pstackGuide + page + ")")],
+  ["skills/pes-mode/scripts/watch-pr/verdicts.test.ts", ["// Michael Denyer's watch-pr fixes from pstack-claude, carried by t3-pstack:"]],
+]) {
+  const rel = join(PLUGIN_REL, file);
+  const text = requiredFile(rel)?.toString("utf8");
+  if (text === undefined) continue;
+  checkAttribution(rel, text);
+  for (const expected of expectedReferences) {
+    const found = file.endsWith("verdicts.test.ts") ? text.split(/\r?\n/, 1)[0] === expected : text.includes(expected);
+    if (!found) errors.push(rel + ": missing upstream reference " + expected);
+  }
 }
 
 // 3. Skill frontmatter & stale-branding check
@@ -41,7 +179,9 @@ for (const name of skills) {
   const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   const fmName = fm?.[1].match(/^name:\s*(.+)$/m)?.[1]?.trim();
   if (fmName !== name) errors.push(`skills/${name}/SKILL.md: frontmatter name "${fmName}" != "${name}"`);
-  if (STALE.test(text)) errors.push(`skills/${name}/SKILL.md: contains stale upstream identifier`);
+  const skillText = text.replace(/https?:\/\/[^\s<>"'`]+/g, "")
+    .replace("PES builds on pstack and t3-pstack for T3 Code", "");
+  if (STALE.test(skillText)) errors.push(`skills/${name}/SKILL.md: contains stale upstream identifier`);
 
   // Check ../<other>/SKILL.md relative links
   for (const m of text.matchAll(/\.\.\/([a-z0-9-]+)\/SKILL\.md/g)) {
@@ -53,8 +193,9 @@ for (const name of skills) {
 
 // 4. Hooks & agents stale-branding check
 for (const rel of ["hooks/session-start.sh", "hooks/session-start-context.md", "agents/pes-agent.md"]) {
-  const text = readFileSync(join(PLUGIN, rel), "utf8");
-  if (STALE.test(text)) errors.push(`plugins/pes/${rel}: contains stale upstream identifier`);
+  const path = join(PLUGIN_REL, rel);
+  const text = requiredFile(path)?.toString("utf8");
+  if (text !== undefined && STALE.test(text)) errors.push(path + ": contains stale upstream identifier");
 }
 
 if (errors.length) {

@@ -1,13 +1,13 @@
 {
   "name": "pes",
-  "displayName": "pes (pes for T3 Code)",
+  "displayName": "Personal Engineering Skills (PES)",
   "version": "0.1.0",
-  "description": "pes for T3 Code on an Antigravity host: Lauren Tan's pes with its Cursor mechanics rewritten in place for T3, so subagents, panels, schedules, and PR watches dispatch through T3's orchestration.",
+  "description": "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.",
   "author": {
-    "name": "PES Maintainers (derived from Christian Bager Bach Houmann's pes)",
+    "name": "PES Maintainers",
     "url": "https://github.com/mithatakbulut"
   },
   "homepage": "https://github.com/mithatakbulut/personal-engineering-skills",
   "repository": "https://github.com/mithatakbulut/personal-engineering-skills",
-  "logo": "assets/pes-icon.png"
+  "logo": "assets/pstack-icon.png"
 }
