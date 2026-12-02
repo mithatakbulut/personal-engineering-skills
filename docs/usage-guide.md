@@ -12,14 +12,14 @@ Quick reference for **PES `0.1.0`** (`plugins/pes/` + `config/policy.md`).
 
 *(Note: `pes-mode` routes internally to 70 bundled skills including `architect`, `tdd`, `how`, `why`, `blast-radius`, `create-verification-skill`, `maintain-verification-skill`, `thermo-nuclear-review`, and 24 `principle-*` leaves.)*
 
-## 2. Starting an Issue-to-PR Workflow in a Fresh T3 Session
+## 2. Default Engineering Workflow (Automatic Activation)
 
-1. Open a T3 Code thread in your target repository.
-2. Start with `/pes:pes-mode` (Antigravity) or `$pes:pes-mode` (Codex) and name the issue or task plus a verifiable done condition:
-   ```text
-   /pes:pes-mode Fix GitHub issue #42. Stop at a verified, merge-ready PR (PR_READY) using file-pr style.
-   ```
-3. The coordinator automatically loads the Personal Engineering Policy (`GEMINI.md` / `AGENTS.md`), enforcing `max_active_workers: 1`, no silent model/effort fallback, and stopping at `PR_READY`.
+PES (`pes:pes-mode`) is the **default engineering workflow** across Antigravity, Codex, and OpenCode — no explicit `/pes:pes-mode` or `$pes:pes-mode` slash command is required.
+
+- **Automatic activation**: Triggers when a task touches multiple files, changes a signature other files call, involves design/architecture choices, has non-trivial risk (shared contracts, auth, infra, PR/CI workflows), or is an unknown-cause bug or performance issue. Only the matching playbook and leaf skills are loaded on demand.
+- **Lightweight bypass**: Simple questions, informational requests, and contained single-file/one-line edits are handled directly without loading `pes-mode` or spawning unnecessary delegates.
+- **Overrides & opt-outs**: Explicit skill invocations (`/pes:<skill>`, `$pes:<skill>`) take precedence. Natural-language opt-outs (e.g., `"skip PES"`, `"no PES"`, `"without PES"`, `"just answer directly"`) disable PES routing for the request.
+- **Policy & routing**: All sessions follow [config/policy.md](../config/policy.md) and `~/.config/pes/models.md` (`max_active_workers: 1`, no silent model/effort fallback, stop at `PR_READY`).
 
 ## 3. Current Model & Effort Assignments (`~/.config/pes/models.md`)
 
@@ -58,11 +58,12 @@ Quick reference for **PES `0.1.0`** (`plugins/pes/` + `config/policy.md`).
   - Fallback / outside T3: `python3 plugins/pes/skills/babysit-pr/scripts/pr-wait <pr>`.
 - **No-merge guard**: Never invoke `shipping` or `autopilot-full`. Stop when the PR reaches `PR_READY`, call `unwatch_pull_request`, and hand off to the human to merge.
 
-## 8. Known Limitations
+## 8. Provider Mechanisms & Known Limitations
 
-- `executedModel` is reported by T3 for `codex`, but `null` (**unknown**) for `antigravity` and `opencode`. Accepted `options` are echoed, not independently attested.
-- `bun` is not installed, so `pes-mode/scripts/watch-pr` is unused; rely on `watch_pull_request` + `gh` or `babysit-pr/scripts/pr-wait` (`python3`).
-- OpenCode is not auto-installed by `tools/install.mjs` plugin registries; pass explicit absolute paths to `plugins/pes/skills/...` in OpenCode `delegate_task` briefs.
+- **Antigravity**: Uses `SessionStart` hook (`hooks.json` -> `session-start.sh antigravity`), `GEMINI.md` (`<RULE[user_global]>`), and native plugin discovery (`config/plugins/pes`). Discovered skills appear without the `pes:` namespace prefix (e.g., `pes-mode`, `deslop`). `executedModel` is `null` (**unknown**) in `delegate_task` responses.
+- **Codex**: Uses trusted `SessionStart` hook (`codex-hooks.json` -> `session-start.sh codex`), `~/.codex/AGENTS.md`, and native plugin discovery (`pes@pes`). Discovered skills use the `pes:` namespace (e.g., `pes:pes-mode`, `pes:deslop`). `executedModel` is reported.
+- **OpenCode**: Not managed by `tools/install.mjs` plugin registries and has no `SessionStart` hook (`session hook: on` in `models.md` has no runtime effect). Automatic activation relies on `~/.config/opencode/AGENTS.md` and native skill discovery in `~/.config/opencode/skills/` (`pes-mode`, `file-pr`, `leaving-pr-comments`, `babysit-pr`). Leaf skills (e.g., `deslop`, `tdd`, `architect`) are not registered as `/slash` commands and are loaded on demand via `../<name>/SKILL.md` (or explicit absolute paths in `delegate_task` briefs). `executedModel` is `null` (**unknown**).
+- **General**: Accepted `options` are echoed by `delegate_task` / `task_status`, not independently attested. `bun` is not installed, so `pes-mode/scripts/watch-pr` is unused; rely on `watch_pull_request` + `gh` or `babysit-pr/scripts/pr-wait` (`python3`).
 
 ## 9. Update & Rollback Procedures
 
