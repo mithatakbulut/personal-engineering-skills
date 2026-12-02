@@ -13,22 +13,33 @@ A merge, rebase, or cherry-pick stopped with conflicts, or `git status` reports 
 
 ## Establish the three sides
 
-Map the operation before opening a conflict. Git's `ours` and `theirs` swap meaning during a rebase.
-
-| Operation | `ours` (stage 2) | `theirs` (stage 3) | Base |
-| --- | --- | --- | --- |
-| Merge | `HEAD` | `MERGE_HEAD` | `git merge-base HEAD MERGE_HEAD` |
-| Cherry-pick | `HEAD` | `CHERRY_PICK_HEAD` | `git merge-base HEAD CHERRY_PICK_HEAD` |
-| Rebase | upstream being rebased onto | commit being replayed | `git merge-base HEAD REBASE_HEAD` |
-
-During a rebase, `ours` is the upstream branch and `theirs` is your branch's commit. Confirm with `git show :2:<path>` and `git show :3:<path>`, never by label alone. `git checkout --ours/--theirs` follows the same mapping; use it only after reading both versions. If `REBASE_HEAD` is not set, use the commit named in the rebase status. `git log --merge --left-right -p -- <path>` (or `git log <base>..<ours>` and `<base>..<theirs>`) shows the commits that produced the conflict.
-
-For each file, read the whole hunk with surrounding code. Then read the base, ours, and theirs versions:
+The Git index stages are the authoritative conflict versions. Read them before editing:
 
 ```sh
-git diff <base> <ours> -- <path>
-git diff <base> <theirs> -- <path>
+git show :1:<path>   # base
+git show :2:<path>   # ours
+git show :3:<path>   # theirs
 ```
+
+| Stage | Meaning | Merge | Rebase | Cherry-pick |
+| --- | --- | --- | --- | --- |
+| `:1:` | conflict base | common ancestor | base of the replayed commit | parent of the picked commit |
+| `:2:` | ours | `HEAD` | upstream being rebased onto | `HEAD` |
+| `:3:` | theirs | `MERGE_HEAD` | commit being replayed | `CHERRY_PICK_HEAD` |
+
+Do not use `git merge-base` as the conflict base. It returns the branch fork point, which need not match the stage 1 content during rebase or cherry-pick. Use `git show :1:<path>` as the base and `:2:`/`:3:` as ours/theirs. During a rebase, `ours` is the upstream branch and `theirs` is your branch's commit. `git checkout --ours/--theirs` follows the same mapping; use it only after reading both versions. `git log --merge --left-right -p -- <path>` or the operation's HEAD refs show the commits that produced the conflict.
+
+A missing stage is evidence, not an error to paper over. Add/add has no stage 1. Modify/delete has only the surviving side in stage 2 or 3. Delete/delete has neither. Read `git status --short` and the existing stages, then inspect the commit on the side that removed the file. Decide whether the deletion was intentional or should be reverted, and record the decision. Never invent a missing version or substitute a merge base.
+
+Before editing, save every existing stage to a temporary file with a unique name per path so you can compare the resolution against it later. Record which stages were missing:
+
+```sh
+git show :1:<path> > /tmp/pes-conflict-base-<name>
+git show :2:<path> > /tmp/pes-conflict-ours-<name>
+git show :3:<path> > /tmp/pes-conflict-theirs-<name>
+```
+
+For each file, read the whole hunk with surrounding code. Then read the saved base, ours, and theirs versions.
 
 ## Resolve
 
@@ -51,39 +62,40 @@ git diff <base> <theirs> -- <path>
 
 ## Verify
 
-1. Remove every marker and unmerged path:
+1. Stage only the resolved paths, then confirm the index has no unmerged stages:
 
    ```sh
-   git diff --check
-   git diff --cached --check
+   git add <resolved-paths>
+   git rm <deleted-paths>
    git ls-files -u
    git status --short
    ```
 
-   `git ls-files -u` must be empty. Both `--check` commands must report no leftover conflict markers.
+   Use `git rm` when the resolution keeps a deletion. `git ls-files -u` must be empty. If it still lists stages, resolve the remaining path instead of continuing.
 
-2. Review the resolved diff against both sides before you finish:
+2. Check the staged diff and compare it with the saved conflict stages:
 
    ```sh
-   git diff <base> <ours> -- <path>
-   git diff <base> <theirs> -- <path>
-   git diff <base> -- <path>
+   git diff --cached --check
+   git diff --cached -- <path>
+   git diff --no-index -- /tmp/pes-conflict-base-<name> <path>
+   git diff --no-index -- /tmp/pes-conflict-ours-<name> <path>
+   git diff --no-index -- /tmp/pes-conflict-theirs-<name> <path>
    ```
 
-   Confirm each side's intended change is present or intentionally superseded. This catches a change that the merge silently dropped.
+   `git diff --no-index` returns 1 when the files differ. Read the diff rather than treating that as a failed check. Confirm each side's intended change is present or intentionally superseded. For a missing stage, compare against the surviving side and the deletion decision. This catches a change that the merge silently dropped.
 
-3. Run the project's existing checks on the resolved tree, scaled to the conflict. For a simple conflict, run the nearest targeted check. For a complex one, run the build, type-check, lint, and affected tests. Use the documented command (`make verify`, CI's command, or the repo's scripts) before inventing anything. Use targeted tests first; broaden only when shared behavior changed.
+3. Run the project's existing checks on the staged tree, scaled to the conflict. For a simple conflict, run the nearest targeted check. For a complex one, run the build, type-check, lint, and affected tests. Use the documented command (`make verify`, CI's command, or the repo's scripts) before inventing anything. Use targeted tests first; broaden only when shared behavior changed.
 
 4. **Prove the affected behavior from both branches** for a complex conflict. Run the tests that encode each side's intent. If no test covers one side, exercise it directly through the CLI, API, or UI and report what you ran. A compile or type-check alone is not behavioral verification.
 
-5. Complete the operation, then run the final checks on the result:
+5. Continue the authorized operation only after the staged tree passes:
 
    ```sh
-   git add <resolved-paths>
    git merge --continue      # or: git rebase --continue / git cherry-pick --continue
    ```
 
-   In a multi-commit rebase, verify the final head. Do not claim each intermediate commit passed.
+   For a multi-commit rebase, continue through each conflict and run the final checks on the final head. Do not claim each intermediate commit passed.
 
 6. Do not push, force-push, merge, or run destructive Git commands without explicit authorization. A rebase of a pushed branch needs explicit force-push approval; use `--force-with-lease` only then, and follow repository policy.
 
