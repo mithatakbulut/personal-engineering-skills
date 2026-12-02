@@ -181,6 +181,8 @@ test("P1 Sync: full regeneration preserves policy overlays, attribution, and sta
       "LICENSE-thermos",
       // PES-owned files the sync preserves rather than regenerates.
       "plugins/pes/README.md",
+      "plugins/pes/skills/pes-setup/scripts/save-sheet.mjs",
+      "plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs",
       "tools/install/antigravity.mjs",
     ];
     for (const rel of copied) {

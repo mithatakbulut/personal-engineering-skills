@@ -22,7 +22,12 @@ const LICENSES = ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos"];
 // transforming upstream, so regeneration is deterministic and an upstream
 // change to them is a deliberate manual merge. `tools/verify-upstream.mjs`
 // fails when upstream moves and this list needs review.
-export const PRESERVED_FILES = ["plugins/pes/README.md", "tools/install/antigravity.mjs"];
+export const PRESERVED_FILES = [
+  "plugins/pes/README.md",
+  "plugins/pes/skills/pes-setup/scripts/save-sheet.mjs",
+  "plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs",
+  "tools/install/antigravity.mjs",
+];
 
 // Every path a sync writes. Regeneration in a disposable checkout is compared
 // against the committed tree on exactly these paths.
@@ -221,6 +226,49 @@ function applyPesOverlays(out, relPath) {
       "Autopilot-full's audit still replaces a stuck agent at once, without waiting for its stop, per that playbook.",
       "Every replacement—including retries, recovery, and stuck-agent replacement—must cancel the prior worker with `task_cancel` and confirm terminal status with no `hasPendingChildRuns` via `task_status` before dispatching the replacement.",
     );
+    out = out.replace(
+      '**Defaults for every `delegate_task` call.** `mode: "async"`, full tool access',
+      '**Defaults for every `delegate_task` call.** Reload the model sheet immediately before each new delegation, including each panel seat, and resolve that role from the fresh sheet. Never change the target of an already-running worker. `mode: "async"`, full tool access',
+    );
+  } else if (relPath === "skills/pes-setup/SKILL.md") {
+    // Quick edit from a T3 side chat, and the atomic save that backs it.
+    out = out.replace(
+      "\n## Steps\n",
+      [
+        "",
+        "## Native side chat and quick edit",
+        "",
+        "In T3 Code, the user can enter `/side Configure PES models` (or `/btw Configure PES models`) in the composer. T3 opens the side chat; do not attempt to open it with a tool or frontend API. This request activates this skill directly, not pes-mode or an engineering playbook. Configuration is handled in this chat without delegation.",
+        "",
+        "Use quick edit for a request to inspect or change specific assignments, including the side-chat prompt above. Use full setup below only when the user asks for full setup, a budget-wide change, or initial setup. In quick edit:",
+        "",
+        "1. Call `orchestrator_capabilities` and search for requested or existing model IDs omitted from its short list. Show the runnable provider instances, models and their supported reasoning options, and the current role assignments. Read the sheet fresh; if it is missing, explain that full setup is needed. Do not migrate, normalize, or remove unrelated lines.",
+        "2. Interpret natural-language changes to a role, including adding, removing, replacing, or reordering entries in `interrogate reviewers`, `arena runners`, and `arena cross-judge pool`. Preserve all other bytes, including comments, budget, and session hook. Ask only if the intended role or target is ambiguous. Follow the panel and vendor rules in step 3(c), and never invent a model, provider, or option. Do not change a running worker.",
+        "3. Copy the current sheet to a baseline temp file, construct a candidate from that baseline, and obtain a fresh catalog as in step 4. Run `node <plugin root>/skills/pes-setup/scripts/t3-sheet.mjs <candidate> <catalog.json>`. Resolve every problem without silently changing unrelated configuration; if an unrelated existing line or default fails validation, explain and ask the user how to proceed. Node and successful validation are required before saving.",
+        "4. Save with `node <plugin root>/skills/pes-setup/scripts/save-sheet.mjs save <sheet> <baseline> <catalog.json> <candidate>`. It checks the baseline again, validates, and atomically replaces the sheet while retaining the prior version as `<sheet>.previous`. If the sheet changed, reload and reapply the requested edit. Report the changed assignments. On “revert the last change”, copy the current sheet as the baseline, build a fresh catalog including the previous sheet's targets, and run `node <plugin root>/skills/pes-setup/scripts/save-sheet.mjs revert <sheet> <baseline> <catalog.json>`. Revert validates the prior version and swaps it with the current one. If validation fails, leave the sheet unchanged and explain why. The previous file is recovery history, not an active configuration source.",
+        "",
+        "The helper uses a sibling lock directory; if an interrupted process leaves `<sheet>.lock`, verify no save is running before removing it. Future delegations reload the sheet; existing workers keep their original model.",
+        "",
+        "## Steps",
+        "",
+      ].join("\n"),
+    );
+    out = out.replace(
+      "If `node` is missing, check each entry against the catalog by reading, and say so.",
+      "Node and a successful validator run are required before saving.",
+    );
+    out = out.replace(
+      "Overwrite the sheet with the candidate, creating its directory and writing through any symlink at its path (resolve it with `realpath`).",
+      "Save the validated candidate atomically with `save-sheet.mjs save <sheet> <baseline> <catalog.json> <candidate>`. Use a copy of the sheet read in step 2 as the baseline, or `-` if it was absent. The helper follows an existing sheet symlink and rejects a concurrent change.",
+    );
+    out = out.replace(
+      "Overwrite the whole file so re-runs stay idempotent.",
+      "The candidate contains the whole file so re-runs stay idempotent.",
+    );
+    out = out.replace(
+      "Tell the user the sheet was written and that it applies to new sessions.",
+      "Tell the user the sheet was written and that it applies to future delegations, including in active coordinators; running workers retain their model.",
+    );
   } else if (relPath === "skills/pes-mode/worker.md") {
     out = out.replace(
       "- On T3 your kickoff is a `delegate_task` brief, and you are a leaf. Do the work yourself, and start no agent unless your kickoff names one.",
@@ -342,6 +390,15 @@ function applyPesOverlays(out, relPath) {
       "A step it says to delegate goes through `delegate_task` to that role's exact sheet entry (`max_active_workers: 1` serial by default, no automatic model or effort fallback, stop at `PR_READY`), and the reply lists which provider and model ran each step. A `delegate_task` child is a leaf instead: it does the work itself, does not recursively activate `pes-mode` orchestration, and starts no subagent unless its brief explicitly names one.",
     );
     out = out.replace("User instructions (CLAUDE.md, AGENTS.md, direct requests)", "User instructions (CLAUDE.md, AGENTS.md, GEMINI.md, direct requests)");
+    out = out.replace(
+      "- it is a bug whose cause is not yet known, or a performance issue\n",
+      "- it is a bug whose cause is not yet known, or a performance issue\n\nPES model configuration requests, including `Configure PES models` in a native `/side` or `/btw` chat, go directly to `pes:pes-setup`; do not activate engineering orchestration for them.\n",
+    );
+    out = out.replace("before the first subagent or panel in a session, read the model sheet,", "before each new delegation, reload the model sheet,");
+    out = out.replace(
+      "A `delegate_task` child is a leaf instead: it does the work itself,",
+      "Never change the model of an already-running worker. A `delegate_task` child is a leaf instead: it does the work itself,",
+    );
   } else if (relPath === "tools/install/kiro.mjs") {
     // The doctor compares every recorded file, not just existence, so a
     // corrupted skill file fails instead of passing on the manifest and hook.
