@@ -242,7 +242,8 @@ function uninstallAntigravity(target, steps, checks, pluginRoot) {
       if (!listed.has(rel)) {
         preserved.push(rel);
       } else if (rel !== INSTALL_RECORD) {
-        const sourceMode = pluginRoot ? lstatSync(join(pluginRoot, rel), { throwIfNoEntry: false })?.mode & 0o777 : undefined;
+        const sourceStat = pluginRoot ? lstatSync(join(pluginRoot, rel), { throwIfNoEntry: false }) : undefined;
+        const sourceMode = sourceStat?.isFile() ? sourceStat.mode & 0o777 : undefined;
         const expectedMode = record.modes?.[rel] ?? sourceMode;
         const modeChanged = MODES && expectedMode !== undefined && (stat.mode & 0o777) !== expectedMode;
         if (sha256(readFileSync(full)) !== record.hashes[rel] || modeChanged) preserved.push(rel);
@@ -276,9 +277,10 @@ function uninstallAntigravity(target, steps, checks, pluginRoot) {
         preserved.push(rel);
         continue;
       }
-      const sourceMode = lstatSync(src, { throwIfNoEntry: false })?.mode & 0o777;
+      const source = lstatSync(src, { throwIfNoEntry: false });
+      const sourceMode = source?.isFile() ? source.mode & 0o777 : undefined;
       const modeChanged = MODES && sourceMode !== undefined && (stat.mode & 0o777) !== sourceMode;
-      const isSameAsSource = existsSync(src) && lstatSync(src).isFile() && readFileSync(dst).equals(readFileSync(src));
+      const isSameAsSource = source?.isFile() && readFileSync(dst).equals(readFileSync(src));
       const isGeneratedHooks = rel === "hooks.json" && readFileSync(dst, "utf8") === expectedHooks;
       if ((isSameAsSource && !modeChanged) || isGeneratedHooks) removable.push(rel);
       else preserved.push(rel);

@@ -590,14 +590,15 @@ const sameReal = (a, b) => {
 // regular model sheet all stay. Only the exact generated hook, the exact
 // installer-owned hook recorded by the Kiro copy, the expected sheet link, or
 // the expected skill link counts.
-function singlePathOwned(entry, current, { pluginRoot, env, home } = {}) {
+function singlePathOwned(entry, current, { pluginRoot, env, home, recordHooks } = {}) {
   if (current.kind === "absent") return true;
   const rel = relKey(entry);
   const target = join(entry.anchorReal ?? entry.anchor, entry.rel);
   if (rel === "hooks/pes.json" && current.kind === "file") {
     const root = join(entry.anchorReal ?? entry.anchor, "pes");
     const record = recordFor(root);
-    if (record && [record.hooks].flat().filter(Boolean).includes(current.sha256)) return true;
+    const hooks = record ? [record.hooks].flat() : (recordHooks ?? []);
+    if (hooks.filter(Boolean).includes(current.sha256)) return true;
     try {
       return readFileSync(target, "utf8") === hooksFile(root);
     } catch {
@@ -830,6 +831,15 @@ function restoreBackupUnlocked({ dir, dryRun = false, pluginRoot, env, home, hom
   const allowed = env && home ? allowedPaths({ env, home, homes, paths, pluginRoot }) : paths ? allowedPaths({ paths, pluginRoot }) : undefined;
   validateManifest(manifest, { allowed });
   verifyBackup(dir, manifest);
+  // A Kiro tree entry can be processed before its hook entry. Capture the
+  // install record's hook hashes first so an older release hook still has
+  // ownership evidence after the copy has been removed.
+  const priorHooks = new Map();
+  for (const entry of manifest.entries) {
+    if (entry.rel !== join("hooks", "pes.json")) continue;
+    const record = recordFor(join(entry.anchorReal ?? entry.anchor, "pes"));
+    if (record) priorHooks.set(entry.path, [record.hooks].flat());
+  }
   const restored = [];
   const removed = [];
   const preserved = [];
@@ -870,7 +880,7 @@ function restoreBackupUnlocked({ dir, dryRun = false, pluginRoot, env, home, hom
     if (equalState(current, state)) return;
     try {
       if (state.kind === "absent") {
-        if (current.kind === "dir" ? !looksLikePes(target, current) : !singlePathOwned(entry, current, { pluginRoot, env, home })) {
+        if (current.kind === "dir" ? !looksLikePes(target, current) : !singlePathOwned(entry, current, { pluginRoot, env, home, recordHooks: priorHooks.get(entry.path) })) {
           preserved.push({ path, reason: "created after the backup and not PES output" });
           return;
         }
@@ -905,7 +915,7 @@ function restoreBackupUnlocked({ dir, dryRun = false, pluginRoot, env, home, hom
         preserved.push(...result.preserved.map((rel) => ({ path: join(path, rel), reason: "changed after the backup" })));
         return;
       }
-      if (current.kind !== "absent" && !singlePathOwned(entry, current, { pluginRoot, env, home })) {
+      if (current.kind !== "absent" && !singlePathOwned(entry, current, { pluginRoot, env, home, recordHooks: priorHooks.get(entry.path) })) {
         preserved.push({ path, reason: "shared user state that changed after the backup" });
         return;
       }
