@@ -1,0 +1,38 @@
+version: 1
+updated_at: "2026-12-02"
+
+primary_port:
+  name: t3-pstack
+  repo: https://github.com/chhoumann/t3-pstack
+  commit: a3647e53ad32e4139d4a26ecaba31624118889af
+  tag: v2.9.1
+  license: MIT
+  upstream_sync:
+    repo: https://github.com/cursor/plugins
+    commit: eb55343ae3a4756eb49fee9367d1e870992414b4
+    components:
+      - pstack
+      - cursor-team-kit
+      - thermos
+  install_method: "node tools/install.mjs install"
+  notes:
+    - "Supports Antigravity private T3 profiles, Codex, Claude Code, Kiro, and Devin."
+    - "watch-pr and bun:test suite require bun (not installed); use T3 watch_pull_request + gh or tstack pr-wait."
+
+complementary_skills:
+  name: tstack
+  repo: https://github.com/t3dotgg/tstack
+  commit: 11e37a74d0a6868c121cd0910ab2b3bd9873b92a
+  license: MIT
+  local_path: vendor/tstack
+  selected_skills:
+    - file-pr
+    - leaving-pr-comments
+    - babysit-pr
+  excluded_skills:
+    - full-send       # autonomous merge
+    - full-stop       # depends on full-send
+    - council         # redundant with t3-pstack interrogate/arena
+    - sol-loop        # redundant with t3-pstack interrogate/arena
+    - modernize
+    - takeover
