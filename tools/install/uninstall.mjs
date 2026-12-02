@@ -66,6 +66,15 @@ function codexInstalled(dir) {
   return existsSync(cache) && readdirSync(cache).some((n) => !n.startsWith("."));
 }
 
+// The CLI owns its plugin cache and keeps it after a plugin is removed. Name
+// what remains instead of leaving it unreported, and never delete a cache the
+// CLI might still be reading.
+function cacheCheck(dir, cli, checks) {
+  const cache = join(dir, "plugins", "cache", "pes");
+  if (!existsSync(cache)) return;
+  checks.push(check("cache", false, `${cache} remains, since ${cli} keeps its plugin cache after removal`, `delete ${cache} if you want the space back`, true));
+}
+
 function removeManagedFile(path, steps, checks, label = path) {
   try {
     rmSync(path, { recursive: true, force: true });
@@ -249,6 +258,7 @@ export async function uninstallPes({ env, home, homes, settings, secretChecks, v
       if (isSymlinkTo(link, sheet)) {
         removeManagedFile(link, steps, checks);
       }
+      cacheCheck(target.dir, "Claude Code", checks);
     } else if (target.harness === "codex") {
       if (codexInstalled(target.dir)) {
         if (!hasCli(target.bin)) {
@@ -271,6 +281,7 @@ export async function uninstallPes({ env, home, homes, settings, secretChecks, v
       if (isSymlinkTo(link, sheet)) {
         removeManagedFile(link, steps, checks);
       }
+      cacheCheck(target.dir, "Codex", checks);
     } else if (target.harness === "kiro") {
       uninstallKiro(target, steps, checks);
     }

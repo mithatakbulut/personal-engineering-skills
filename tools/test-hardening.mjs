@@ -142,6 +142,9 @@ function assertHookPolicy(hook) {
   assert.match(hook, /max_active_workers: 1` serial by default, no automatic model or effort fallback, stop at `PR_READY`/);
   assert.match(hook, /does not recursively activate `pes-mode` orchestration/);
   assert.match(hook, /User instructions \(CLAUDE\.md, AGENTS\.md, GEMINI\.md, direct requests\) take precedence/);
+  assert.match(hook, /PES model configuration requests, including `Configure PES models`/);
+  assert.match(hook, /before each new delegation, reload the model sheet/);
+  assert.match(hook, /Never change the model of an already-running worker/);
 }
 
 test("P0 Policy: no automatic model fallback or unguarded adaptive effort", () => {
@@ -217,6 +220,10 @@ test("P1 Sync: full regeneration preserves policy overlays, attribution, and sta
     const read = (rel) => readFileSync(join(plugin, rel), "utf8");
     assertHookPolicy(read("hooks/session-start-context.md"));
     assertPolicy(plugin);
+    assert.match(read("skills/pes-mode/SKILL.md"), /Reload the model sheet immediately before each new delegation/);
+    assert.match(read("skills/pes-setup/SKILL.md"), /## Native side chat and quick edit/);
+    assert.match(read("skills/pes-setup/SKILL.md"), /save-sheet\.mjs save/);
+    assert.doesNotMatch(read("skills/pes-setup/SKILL.md"), /Overwrite the sheet with the candidate/);
     for (const [path, expected] of [
       ["skills/pes-mode/playbooks/feature.md", /interrogate` before opening a PR/],
       ["skills/pes-mode/playbooks/eval.md", /sequentially by default/],
@@ -237,8 +244,7 @@ test("P1 Sync: full regeneration preserves policy overlays, attribution, and sta
     assert.equal(installer("install/antigravity.mjs"), readFileSync(join(ROOT, "tools/install/antigravity.mjs"), "utf8"));
     assert.equal(read("README.md"), readFileSync(join(ROOT, "plugins/pes/README.md"), "utf8"));
 
-    const manifests = ["antigravity", "claude", "codex"].map((host) => JSON.parse(read(`.${host}-plugin/plugin.json`)));
-    for (const manifest of manifests) {
+    const manifests = ["antigravity", "claude", "codex"].map((host) => JSON.parse(read(`.${host}-plugin/plugin.json`)));    for (const manifest of manifests) {
       assert.equal(manifest.name, "pes");
       assert.equal(manifest.author.name, "PES Maintainers");
       assert.equal(manifest.description, "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.");

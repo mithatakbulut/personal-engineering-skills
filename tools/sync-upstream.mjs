@@ -556,6 +556,31 @@ function main() {
   console.log(`Synced PES ${version} from t3-pstack@${t3Sha.slice(0, 8)} + tstack@${tstackSha.slice(0, 8)}`);
 }
 
+// Text every regenerated tree must carry. An overlay that stops matching its
+// upstream input would otherwise silently drop a PES policy, so a sync fails
+// instead of writing a tree that is quietly missing one.
+const REQUIRED_OVERLAYS = [
+  ["hooks/session-start-context.md", "Automatically activate `pes:pes-mode`"],
+  ["hooks/session-start-context.md", "matching playbook and leaf skills on demand"],
+  ["skills/pes-mode/SKILL.md", "No automatic model fallback by default"],
+  ["skills/pes-mode/SKILL.md", "mid-turn or to confirm terminal status and no pending child runs"],
+  ["skills/pes-setup/SKILL.md", "## Native side chat and quick edit"],
+  ["skills/arena/SKILL.md", "No automatic model fallback"],
+  ["skills/swarm/SKILL.md", "No automatic model fallback"],
+  ["skills/interrogate/SKILL.md", "sequentially"],
+  ["skills/pes-mode/worker.md", "do not recursively activate `pes-mode` orchestration"],
+  ["agents/pes-agent.md", "do not recursively activate `pes-mode` orchestration"],
+  ["skills/pes-mode/playbooks/shipping.md", "No-Merge Default (PES Policy)"],
+  ["skills/pes-mode/playbooks/autopilot-full.md", "No-Merge Default (PES Policy)"],
+];
+
+function assertOverlays(root) {
+  const missing = REQUIRED_OVERLAYS.filter(([rel, marker]) => !readFileSync(join(root, "plugins", "pes", rel), "utf8").includes(marker));
+  if (missing.length) {
+    throw new Error(`an upstream change stopped these overlays from applying:\n${missing.map(([rel, marker]) => `  ${rel}: ${marker}`).join("\n")}\nReview tools/sync-upstream.mjs before committing the sync.`);
+  }
+}
+
 // Regenerate the distribution in `root` from two pinned upstream checkouts.
 // `root` may be a disposable copy of the repository, which is how
 // tools/verify-upstream.mjs proves the committed output is reproducible.
@@ -623,6 +648,8 @@ export function syncPes({ root, primary, tstack, allowUnpinned = false }) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), bytes);
   }
+
+  assertOverlays(root);
 
   // Recompute frozen-hooks.json hashes for the transformed PES hooks
   const hookDigest = (text) => createHash("sha256").update(JSON.stringify(JSON.parse(text))).digest("hex");
