@@ -152,19 +152,30 @@ const copyStep = ({ kind, record }, version) => {
 function replaceCopy(path, state, hooks, context) {
   if (state.kind === "current") return [];
   const fresh = tempBeside(path);
-  // cpSync copies a linked root as the link, so the record would land in the source.
-  cpSync(realpathSync(context.pluginRoot), fresh, { recursive: true });
-  writeRecord(fresh, context.version, hooks, state.record);
-  const old = lstatSync(path, { throwIfNoEntry: false }) ? tempBeside(path) : undefined;
-  if (old) renameSync(path, old);
-  // Checked again once moved aside, so nothing that landed at the path after
-  // copyState read it gets deleted.
-  if (old && theirs(copyState(old, context))) {
-    renameSync(old, path);
+  let old;
+  try {
+    // cpSync copies a linked root as the link, so the record would land in the source.
+    cpSync(realpathSync(context.pluginRoot), fresh, { recursive: true });
+    writeRecord(fresh, context.version, hooks, state.record);
+    old = lstatSync(path, { throwIfNoEntry: false }) ? tempBeside(path) : undefined;
+    if (old) renameSync(path, old);
+    // Checked again once moved aside, so nothing that landed at the path after
+    // copyState read it gets deleted.
+    if (old && theirs(copyState(old, context))) {
+      renameSync(old, path);
+      old = undefined;
+      throw new Error(`${path} changed while the installer ran, so the installer left it as it was`);
+    }
+    renameSync(fresh, path);
+  } catch (err) {
+    // Rollback: remove our failed temp dir first; restore old only if path did not fail due to a concurrent occupant.
     rmSync(fresh, { recursive: true, force: true });
-    throw new Error(`${path} changed while the installer ran, so the installer left it as it was`);
+    const occupied = err?.code === "ENOTEMPTY" || err?.code === "EEXIST" || err?.code === "EISDIR";
+    if (!occupied && old && lstatSync(old, { throwIfNoEntry: false }) && !lstatSync(path, { throwIfNoEntry: false })) {
+      renameSync(old, path);
+    }
+    throw err;
   }
-  renameSync(fresh, path);
   if (old) rmSync(old, { recursive: true, force: true });
   return [copyStep(state, context.version)];
 }

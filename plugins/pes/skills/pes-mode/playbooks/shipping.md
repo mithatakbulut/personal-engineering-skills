@@ -1,5 +1,7 @@
 ### Shipping
 
+> **No-Merge Default (PES Policy):** `PR_READY` is the default delivery boundary. Do **not** invoke or execute this playbook to merge PRs, enable auto-merge, enter a merge queue, or push directly to the default branch unless the user explicitly commands a merge for a specific PR. By default, stop at `PR_READY` per `playbooks/opening-a-pr.md` or `playbooks/autopilot-stack.md` and call `unwatch_pull_request` before handoff.
+
 **You own what lands. Verify each PR independently, land only the verified run from the root, then keep your hands off the stack.**
 
 1. **Resolve the forge, then verify each PR independently before it lands.** GitHub CLI (`gh`) is the default. If `command -v origin` succeeds and Origin can resolve the repository, use `origin pr` for every PR operation. Otherwise stay on `gh` and record the fallback. Never require Graphite (`gt`). One verifier per PR, each a `delegate_task` child that starts from the PR's head commit per pes-mode's Dispatch on T3 and names that commit in its verdict, runs the change the way a user would with the matching control skill in pes-mode's Non-negotiables, parent against head, and posts `PASS`, `PASS+NOTES`, or `FAIL` on that PR. Only a verdict from an agent that did not write the code counts, because an author checks what it meant to build. Green CI and an approving bot review are not verdicts, because neither runs the change as a user would.

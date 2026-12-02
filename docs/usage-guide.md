@@ -19,7 +19,7 @@ PES (`pes:pes-mode`) is the **default engineering workflow** across Antigravity,
 - **Automatic activation**: Triggers when a task touches multiple files, changes a signature other files call, involves design/architecture choices, has non-trivial risk (shared contracts, auth, infra, PR/CI workflows), or is an unknown-cause bug or performance issue. Only the matching playbook and leaf skills are loaded on demand.
 - **Lightweight bypass**: Simple questions, informational requests, and contained single-file/one-line edits are handled directly without loading `pes-mode` or spawning unnecessary delegates.
 - **Overrides & opt-outs**: Explicit skill invocations (`/pes:<skill>`, `$pes:<skill>`) take precedence. Natural-language opt-outs (e.g., `"skip PES"`, `"no PES"`, `"without PES"`, `"just answer directly"`) disable PES routing for the request.
-- **Policy & routing**: All sessions follow [config/policy.md](../config/policy.md) and `~/.config/pes/models.md` (`max_active_workers: 1`, no silent model/effort fallback, stop at `PR_READY`).
+- **Policy & routing**: All sessions follow [config/policy.md](../config/policy.md) and `~/.config/pes/models.md` (`max_active_workers: 1` serial across all workflows, no silent model or effort fallback, `# adaptive effort: off` by default, stop at `PR_READY`). Note that these behavioral rules are instruction-based policies, whereas `tools/validate-pes.mjs` and `tools/install/*.mjs` provide deterministic structural and filesystem guarantees.
 
 ## 3. Current Model & Effort Assignments (`~/.config/pes/models.md`)
 
@@ -68,5 +68,5 @@ PES (`pes:pes-mode`) is the **default engineering workflow** across Antigravity,
 ## 9. Update & Rollback Procedures
 
 - **Update (from a clean PES checkout)**: `node tools/install.mjs update && node tools/install.mjs doctor`.
-- **Uninstall**: `node tools/install.mjs uninstall`.
-- **Rollback**: Restore from the timestamped backup manifest recorded during migration.
+- **Uninstall**: `node tools/install.mjs uninstall` (removes only verified PES-managed plugins, hooks, and symlinks; preserves `~/.config/pes/models.md`, `policy.md`, custom skills, and unrelated provider config).
+- **Rollback**: Restore from the timestamped backup manifest recorded during migration; failed `install`/`update` swaps roll back to the previous plugin state automatically.

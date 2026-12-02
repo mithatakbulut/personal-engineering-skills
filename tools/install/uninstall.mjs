@@ -1,64 +1,238 @@
-// PES-authored uninstall handler: removes only PES-managed paths without touching unrelated skills or credentials.
+// PES-authored uninstall handler: removes only verified PES-managed files and registrations
+// without touching user-created configuration, model preferences, custom skills, or credentials.
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readlinkSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, unlinkSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
 
-import { hasCli, PLUGIN_ID } from "./common.mjs";
+import { check, hasCli, PLUGIN_ID, readJson } from "./common.mjs";
+import { INSTALL_RECORD } from "../plugin.mjs";
 import { sheetPath } from "./sheet.mjs";
 
-export async function uninstallPes({ env, home, homes, settings, secretChecks, version, source }) {
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+const real = (path) => (existsSync(path) ? realpathSync(path) : resolve(path));
+const inside = (path, dir) => path.startsWith(dir + sep);
+
+function* walkFiles(dir, prefix = "") {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) yield* walkFiles(join(dir, entry.name), join(prefix, entry.name));
+    else yield join(prefix, entry.name);
+  }
+}
+
+function isRealSubpath(root, rel) {
+  let cur = root;
+  const parts = rel.split(sep).filter(Boolean);
+  for (let i = 0; i < parts.length; i++) {
+    cur = join(cur, parts[i]);
+    const st = lstatSync(cur, { throwIfNoEntry: false });
+    if (!st) return false;
+    if (i < parts.length - 1 && (!st.isDirectory() || st.isSymbolicLink())) return false;
+  }
+  return true;
+}
+
+function isSymlinkTo(linkPath, expectedTarget) {
+  const st = lstatSync(linkPath, { throwIfNoEntry: false });
+  if (!st?.isSymbolicLink()) return false;
+  const rawTarget = resolve(dirname(linkPath), readlinkSync(linkPath));
+  if (rawTarget === resolve(expectedTarget)) return true;
+  if (existsSync(linkPath) && existsSync(expectedTarget)) {
+    return realpathSync(linkPath) === realpathSync(expectedTarget);
+  }
+  return false;
+}
+
+function isVerifiedOpenCodeSkillLink(linkPath, skillName, pluginRoot) {
+  const st = lstatSync(linkPath, { throwIfNoEntry: false });
+  if (!st?.isSymbolicLink()) return false;
+  if (pluginRoot) return isSymlinkTo(linkPath, join(pluginRoot, "skills", skillName));
+  return false;
+}
+
+function claudeInstalled(dir) {
+  const path = join(dir, "plugins", "installed_plugins.json");
+  if (!existsSync(path)) return false;
+  try {
+    const data = readJson(path);
+    return Array.isArray(data.plugins?.[PLUGIN_ID]) && data.plugins[PLUGIN_ID].length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function codexInstalled(dir) {
+  const cache = join(dir, "plugins", "cache", "pes", "pes");
+  return existsSync(cache) && readdirSync(cache).some((n) => !n.startsWith("."));
+}
+
+function removeManagedFile(path, steps, checks, label = path) {
+  try {
+    rmSync(path, { recursive: true, force: true });
+    steps.push(`removed ${label}`);
+  } catch (err) {
+    checks.push(check("uninstall", false, `failed to remove ${label}: ${err.message}`, `remove ${label} manually`));
+  }
+}
+
+function uninstallKiro(target, steps, checks) {
+  const homeReal = real(target.dir);
+  const copy = join(homeReal, "pes");
+  const copyStat = lstatSync(copy, { throwIfNoEntry: false });
+  if (!copyStat) return;
+  if (copyStat.isSymbolicLink() || !copyStat.isDirectory()) {
+    checks.push(check("uninstall", false, `${copy} is not a PES-managed directory (symlink or non-directory preserved)`, `inspect ${copy} manually`, true));
+    return;
+  }
+  const recordPath = join(copy, INSTALL_RECORD);
+
+  let record;
+  try {
+    record = existsSync(recordPath) ? readJson(recordPath) : undefined;
+  } catch (err) {
+    checks.push(check("uninstall", false, `cannot read ${recordPath}: ${err.message}`, `inspect ${copy} manually`));
+    return;
+  }
+  if (record?.installer !== "pes") {
+    checks.push(check("uninstall", false, `${copy} is not PES-managed (missing valid ${INSTALL_RECORD})`, `inspect ${copy} manually`, true));
+    return;
+  }
+
+  const skillsDir = join(target.dir, "skills");
+  const copySkills = join(copy, "skills");
+  if (existsSync(skillsDir)) {
+    for (const name of readdirSync(skillsDir)) {
+      const p = join(skillsDir, name);
+      const st = lstatSync(p, { throwIfNoEntry: false });
+      if (!st?.isSymbolicLink()) continue;
+      const linked = resolve(dirname(p), readlinkSync(p));
+      if (inside(linked, copySkills) || inside(real(p), real(copySkills))) {
+        try {
+          unlinkSync(p);
+          steps.push(`unlinked ${p}`);
+        } catch (err) {
+          checks.push(check("uninstall", false, `failed to unlink ${p}: ${err.message}`, `unlink ${p} manually`));
+        }
+      }
+    }
+  }
+
+  const hooksFile = join(target.dir, "hooks", "pes.json");
+  const hookStat = lstatSync(hooksFile, { throwIfNoEntry: false });
+  if (hookStat?.isFile()) {
+    const knownHashes = [record.hooks].flat().filter(Boolean);
+    if (knownHashes.includes(sha256(readFileSync(hooksFile)))) {
+      removeManagedFile(hooksFile, steps, checks);
+    } else {
+      checks.push(check("hook", false, `preserved ${hooksFile} (hash does not match PES install record)`, `remove ${hooksFile} manually if unused`, true));
+    }
+  }
+
+  if (!checks.some((c) => !c.ok && !c.warn)) {
+    const listed = new Set([...(record.files ?? []), INSTALL_RECORD]);
+    const extra = [...walkFiles(copy)].filter((f) => !listed.has(f));
+    if (extra.length) {
+      for (const rel of listed) {
+        if (isRealSubpath(copy, rel)) {
+          rmSync(join(copy, rel), { force: true });
+        }
+      }
+      steps.push(`removed PES-managed files in ${copy}`);
+      checks.push(check("uninstall", false, `preserved user-added files in ${copy}: ${extra.join(", ")}`, `inspect ${copy} manually`, true));
+    } else {
+      removeManagedFile(copy, steps, checks);
+    }
+  }
+}
+
+export async function uninstallPes({ env, home, homes, settings, secretChecks, version, source, pluginRoot }) {
+  const sheet = sheetPath(env, home);
   const rows = [];
+
   for (const target of homes) {
     const steps = [];
+    const checks = [];
+
     if (target.harness === "antigravity") {
       const p = join(target.dir, "config", "plugins", "pes");
-      if (existsSync(p)) {
-        rmSync(p, { recursive: true, force: true });
-        steps.push(`removed ${p}`);
+      const st = lstatSync(p, { throwIfNoEntry: false });
+      if (st) {
+        if (existsSync(join(p, ".antigravity-plugin", "plugin.json")) || st.isSymbolicLink()) {
+          removeManagedFile(p, steps, checks);
+        } else {
+          checks.push(check("uninstall", false, `${p} is not a verified PES Antigravity plugin`, `inspect ${p} manually`, true));
+        }
       }
-    } else if (target.harness === "claude" && hasCli(target.bin)) {
-      try {
-        execFileSync(target.bin, ["plugin", "uninstall", PLUGIN_ID], { stdio: "ignore" });
-        steps.push(`uninstalled ${PLUGIN_ID}`);
-      } catch {}
-    } else if (target.harness === "codex" && hasCli(target.bin)) {
-      try {
-        execFileSync(target.bin, ["plugin", "remove", PLUGIN_ID], { stdio: "ignore" });
-        steps.push(`removed ${PLUGIN_ID}`);
-      } catch {}
+    } else if (target.harness === "claude") {
+      if (claudeInstalled(target.dir)) {
+        if (!hasCli(target.bin)) {
+          checks.push(check("CLI", false, `${target.bin} not found, cannot uninstall ${PLUGIN_ID}`, `install Claude Code CLI or remove ${PLUGIN_ID} manually`));
+        } else {
+          try {
+            execFileSync(target.bin, ["plugin", "uninstall", PLUGIN_ID], {
+              env: { ...process.env, CLAUDE_CONFIG_DIR: target.dir },
+              stdio: ["ignore", "pipe", "pipe"],
+              encoding: "utf8",
+            });
+            steps.push(`uninstalled ${PLUGIN_ID}`);
+          } catch (err) {
+            const msg = (err.stderr || err.stdout || err.message || "").trim();
+            checks.push(check("uninstall", false, `claude plugin uninstall ${PLUGIN_ID}: ${msg}`, `run CLAUDE_CONFIG_DIR=${target.dir} ${target.bin} plugin uninstall ${PLUGIN_ID}`));
+          }
+        }
+      }
       const link = join(target.dir, "pes-models.md");
-      if (existsSync(link) || lstatSync(link, { throwIfNoEntry: false })) {
-        rmSync(link, { force: true });
-        steps.push(`removed ${link}`);
+      if (isSymlinkTo(link, sheet)) {
+        removeManagedFile(link, steps, checks);
       }
-    }
-    if (target.harness === "claude") {
+    } else if (target.harness === "codex") {
+      if (codexInstalled(target.dir)) {
+        if (!hasCli(target.bin)) {
+          checks.push(check("CLI", false, `${target.bin} not found, cannot remove ${PLUGIN_ID}`, `install Codex CLI or remove ${PLUGIN_ID} manually`));
+        } else {
+          try {
+            execFileSync(target.bin, ["plugin", "remove", PLUGIN_ID], {
+              env: { ...process.env, CODEX_HOME: target.dir },
+              stdio: ["ignore", "pipe", "pipe"],
+              encoding: "utf8",
+            });
+            steps.push(`removed ${PLUGIN_ID}`);
+          } catch (err) {
+            const msg = (err.stderr || err.stdout || err.message || "").trim();
+            checks.push(check("uninstall", false, `codex plugin remove ${PLUGIN_ID}: ${msg}`, `run CODEX_HOME=${target.dir} ${target.bin} plugin remove ${PLUGIN_ID}`));
+          }
+        }
+      }
       const link = join(target.dir, "pes-models.md");
-      if (lstatSync(link, { throwIfNoEntry: false })) {
-        rmSync(link, { force: true });
-        steps.push(`removed ${link}`);
+      if (isSymlinkTo(link, sheet)) {
+        removeManagedFile(link, steps, checks);
       }
+    } else if (target.harness === "kiro") {
+      uninstallKiro(target, steps, checks);
     }
-    rows.push({ harness: target.harness, dir: target.dir, from: target.from, steps, checks: [] });
+
+    rows.push({ harness: target.harness, dir: target.dir, from: target.from, steps, checks });
   }
 
-  // OpenCode symlinks managed by PES
+  // OpenCode symlinks managed by PES (verify exact target, never match arbitrary "pes" substring)
   const opencodeSkills = join(env.XDG_CONFIG_HOME?.trim() || join(home, ".config"), "opencode", "skills");
-  for (const s of ["file-pr", "leaving-pr-comments", "babysit-pr"]) {
+  const opencodeSteps = [];
+  const opencodeChecks = [];
+  for (const s of ["pes-mode", "file-pr", "leaving-pr-comments", "babysit-pr"]) {
     const p = join(opencodeSkills, s);
-    const st = lstatSync(p, { throwIfNoEntry: false });
-    if (st?.isSymbolicLink() && readlinkSync(p).includes("pes")) {
-      rmSync(p, { force: true });
+    if (isVerifiedOpenCodeSkillLink(p, s, pluginRoot)) {
+      removeManagedFile(p, opencodeSteps, opencodeChecks);
     }
   }
 
-  const sheet = sheetPath(env, home);
-  const sheetSteps = [];
-  const sheetDir = join(sheet, "..");
-  if (existsSync(sheetDir)) {
-    rmSync(sheetDir, { recursive: true, force: true });
-    sheetSteps.push(`removed ${sheetDir}`);
-  }
+  // Preserve ~/.config/pes/ and user model preferences (models.md, policy.md, custom files)
+  const sheetChecks = existsSync(sheet)
+    ? [check("model sheet", true, `preserved ${sheet} and user configuration`)]
+    : [];
+
+  const allChecks = [...secretChecks, ...rows.flatMap((r) => r.checks), ...opencodeChecks, ...sheetChecks];
+  const failed = allChecks.filter((c) => !c.ok && !c.warn).length;
+  const warnings = allChecks.filter((c) => !c.ok && c.warn).length;
 
   return {
     command: "uninstall",
@@ -66,8 +240,9 @@ export async function uninstallPes({ env, home, homes, settings, secretChecks, v
     source,
     settings: { ...settings, checks: secretChecks },
     homes: rows,
-    sheet: { path: sheet, steps: sheetSteps, checks: [] },
-    failed: 0,
-    warnings: 0,
+    opencode: { path: opencodeSkills, steps: opencodeSteps, checks: opencodeChecks },
+    sheet: { path: sheet, steps: [], checks: sheetChecks },
+    failed,
+    warnings,
   };
 }

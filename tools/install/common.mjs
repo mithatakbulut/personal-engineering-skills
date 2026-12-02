@@ -222,17 +222,22 @@ export const tempBeside = (path) => join(dirname(path), `.${basename(path)}.${ra
 export function writeAtomic(path, text, like = path) {
   const target = existsSync(path) ? realpathSync(path) : path;
   const tmp = tempBeside(target);
-  writeFileSync(tmp, text, { flag: "wx" });
-  const old = statSync(like, { throwIfNoEntry: false });
-  if (old) {
-    chmodSync(tmp, old.mode & 0o7777);
-    try {
-      chownSync(tmp, old.uid, old.gid);
-    } catch (err) {
-      if (err.code !== "EPERM") throw err;
+  try {
+    writeFileSync(tmp, text, { flag: "wx" });
+    const old = statSync(like, { throwIfNoEntry: false });
+    if (old) {
+      chmodSync(tmp, old.mode & 0o7777);
+      try {
+        chownSync(tmp, old.uid, old.gid);
+      } catch (err) {
+        if (err.code !== "EPERM") throw err;
+      }
     }
+    renameSync(tmp, target);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
   }
-  renameSync(tmp, target);
 }
 
 // An update step. A marketplace behind the installer, such as main before a

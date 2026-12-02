@@ -4,7 +4,7 @@
 // `pes-models.md` in each config home, so the installer moves that sheet
 // to the machine path once and leaves a symlink at each home's old path, or a
 // copy where the system refuses a symlink.
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { checkSheet, parseSheet } from "../../plugins/pes/skills/pes-setup/scripts/t3-sheet.mjs";
@@ -28,15 +28,20 @@ const homeSheets = (homes) => homes.map((home) => join(home.dir, HOME_SHEET));
 function link(target, path) {
   const tmp = tempBeside(path);
   try {
-    symlinkSync(target, tmp);
+    try {
+      symlinkSync(target, tmp);
+    } catch (err) {
+      if (err.code !== "EPERM") throw err;
+      if (isFile(path) && sameBytes(path, target)) return undefined;
+      writeAtomic(path, readFileSync(target), target);
+      return "copied";
+    }
+    renameSync(tmp, path);
+    return "linked";
   } catch (err) {
-    if (err.code !== "EPERM") throw err;
-    if (isFile(path) && sameBytes(path, target)) return undefined;
-    writeAtomic(path, readFileSync(target), target);
-    return "copied";
+    rmSync(tmp, { force: true });
+    throw err;
   }
-  renameSync(tmp, path);
-  return "linked";
 }
 const REFUSED = "since this system refused a symlink";
 

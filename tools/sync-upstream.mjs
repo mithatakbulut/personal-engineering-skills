@@ -74,15 +74,257 @@ function transformText(text, relPath) {
       '  const report = { command, version: facts.version, source: source.arg, settings: { ...settings, checks: secretChecks }, homes: [] };',
       `  if (command === "uninstall") {
     const { uninstallPes } = await import("./install/uninstall.mjs");
-    return { report: await uninstallPes({ env, home, homes, settings, secretChecks, version: facts.version, source: source.arg }), json: values.json };
+    return { report: await uninstallPes({ env, home, homes, settings, secretChecks, version: facts.version, source: source.arg, pluginRoot: facts.pluginRoot }), json: values.json };
   }
   const report = { command, version: facts.version, source: source.arg, settings: { ...settings, checks: secretChecks }, homes: [] };`,
     );
   }
 
+  // 2b. PES policy & safety overlays (survive upstream sync deterministically)
+  out = applyPesOverlays(out, relPath);
+
   // 3. Version pins in manifests
   if (relPath.endsWith("plugin.json") || relPath.endsWith("marketplace.json")) {
     out = out.replace(/"version":\s*"[0-9]+\.[0-9]+\.[0-9]+[^"]*"/g, `"version": "${VERSION}"`);
+  }
+
+  return out;
+}
+
+function applyPesOverlays(out, relPath) {
+  // Uniform reasoning-level phrasing across all skills and playbooks
+  out = out.replace(
+    /Pick each subagent's reasoning level for the job, per the Subagents section( of the \*\*pes-mode\*\* skill)?\./g,
+    (_, tail) => `Use each subagent's configured model and reasoning option per the Subagents section${tail || ""}.`,
+  );
+
+  if (relPath === "skills/pes-mode/SKILL.md") {
+    out = out.replace(
+      "- PR status → the **Babysit** playbook. Landing a green stack → the **Shipping** playbook.",
+      "- PR status → the **Babysit** playbook. Delivering a verified PR → **Opening a PR** or **Autopilot-stack** (`PR_READY` is the default delivery boundary; never implicitly merge, enable auto-merge, use merge queues, or push directly to the default branch).",
+    );
+    out = out.replace(
+      "**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages.\n\n**Session overrides:** \"Don't stop\" / \"going to bed\" / \"run until done\" / \"be fully autonomous\" → keep going.",
+      "**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages, and merging PRs (including auto-merge, merge queues, or direct pushes to the default branch). `PR_READY` is the default delivery boundary unless the user explicitly commands a merge for a specific PR.\n\n**Session overrides:** \"Don't stop\" / \"going to bed\" / \"run until done\" / \"be fully autonomous\" → keep going up to `PR_READY`, without bypassing the no-merge default.",
+    );
+    out = out.replace(
+      /\*\*Match the model to the job\.\*\*[^\n]*/,
+      "**Respect configured models and reasoning options (adaptive effort off by default).** Start from the role's line in `~/.config/pes/models.md` or its default in [Models](#models), and use its exact model and reasoning option (`effort` on Claude, `reasoningEffort` on Codex and Grok, `thought_level` on Antigravity, `variant` on OpenCode). Never automatically raise or lower a configured reasoning level unless `# adaptive effort: on` is explicitly configured in the sheet or the user explicitly asks for a different level for this task. No role runs above `xhigh`. Opus 5.5 runs at standard speed, so leave out `fastMode`, which on T3 is a priced fast mode. Verification always runs on the `swarm workers` entry (default in the **swarm** skill's Models section). **No automatic model fallback by default:** if `delegate_task` rejects a configured target (`model_unavailable`, disabled provider, or invalid target), never substitute another model, provider, or parent target (`omit target`). Report the exact rejected target and error, and stop the affected step (or mark a required review gate `BLOCKED: independent review`).\n\n**Serial execution by default (`max_active_workers: 1`).** Dispatch at most one active `delegate_task` worker at a time across every workflow (`arena`, `swarm`, `interrogate`, retries, recovery, and replacement after cancellation), unless the user explicitly asks for parallel execution. Wait for the active worker to reach a terminal state and confirm via `task_status` that no pending child runs remain (`hasPendingChildRuns` false or absent) before dispatching the next worker.",
+    );
+    out = out.replace(
+      "When you are a `delegate_task` child, you are a leaf. Do the work yourself, and start no subagent unless your brief names one.",
+      "When you are a `delegate_task` child, you are a leaf: do the work yourself, do not recursively activate `pes-mode` orchestration or run playbooks that spawn subagents, and start no subagent unless your brief explicitly names one.",
+    );
+    out = out.replace(
+      "A rejected target runs on another target of the same family from `orchestrator_capabilities`, and you say so.",
+      "If `delegate_task` rejects a target, report the error and stop that step rather than falling back.",
+    );
+    out = out.replace(
+      "A reviewer child that fails or is interrupted gets a fresh `delegate_task` in its place.",
+      "A reviewer child that fails or is interrupted gets a fresh `delegate_task` in its place (after confirming the failed/cancelled run is terminal with no pending child runs).",
+    );
+    out = out.replace(
+      "keep merge-ready and shipping closed,",
+      "keep merge-ready closed,",
+    );
+    out = out.replace(
+      "A fan-out run only to explore may fall back to one labelled sequential pass.",
+      "",
+    );
+    out = out.replace(
+      "Autopilot-full's audit still replaces a stuck agent at once, without waiting for its stop, per that playbook.",
+      "Every replacement—including retries, recovery, and stuck-agent replacement—must cancel the prior worker with `task_cancel` and confirm terminal status with no `hasPendingChildRuns` via `task_status` before dispatching the replacement.",
+    );
+  } else if (relPath === "skills/pes-mode/worker.md") {
+    out = out.replace(
+      "- On T3 your kickoff is a `delegate_task` brief, and you are a leaf. Do the work yourself, and start no agent unless your kickoff names one.",
+      "- On T3 your kickoff is a `delegate_task` brief, and you are a leaf. Do the work yourself, do not recursively activate `pes-mode` orchestration or run playbooks that spawn subagents, and start no agent (`delegate_task`, `invoke_subagent`, `swarm`, `arena`, `interrogate`) unless your kickoff explicitly names one.",
+    );
+  } else if (relPath === "agents/pes-agent.md") {
+    out = out.replace(
+      "You are one of its delegates. Read the `pes-mode` skill's `SKILL.md` in full before doing any work",
+      "You are one of its delegates and a leaf worker: do the work yourself, do not recursively activate `pes-mode` orchestration, and start no subagents (`delegate_task`, `invoke_subagent`) unless your brief explicitly names one. Read the `pes-mode` skill's `SKILL.md` in full before doing any work",
+    );
+  } else if (relPath === "hooks/session-start-context.md") {
+    out = out.replace(
+      "A step it says to delegate goes through `delegate_task` to that role's sheet entry, and the reply lists which provider and model ran each step. A `delegate_task` child is a leaf instead. It does the work itself and starts no subagent unless its brief names one.",
+      "A step it says to delegate goes through `delegate_task` to that role's exact sheet entry (`max_active_workers: 1` serial by default, no automatic model or effort fallback, stop at `PR_READY`), and the reply lists which provider and model ran each step. A `delegate_task` child is a leaf instead: it does the work itself, does not recursively activate `pes-mode` orchestration, and starts no subagent unless its brief explicitly names one.",
+    );
+  } else if (relPath === "skills/pes-mode/playbooks/shipping.md" && !out.includes("No-Merge Default (PES Policy)")) {
+    out = out.replace(
+      "### Shipping\n",
+      "### Shipping\n\n> **No-Merge Default (PES Policy):** `PR_READY` is the default delivery boundary. Do **not** invoke or execute this playbook to merge PRs, enable auto-merge, enter a merge queue, or push directly to the default branch unless the user explicitly commands a merge for a specific PR. By default, stop at `PR_READY` per `playbooks/opening-a-pr.md` or `playbooks/autopilot-stack.md` and call `unwatch_pull_request` before handoff.\n",
+    );
+  } else if (relPath === "skills/pes-mode/playbooks/autopilot-full.md") {
+    if (!out.includes("No-Merge Default (PES Policy)")) {
+      out = out.replace(
+        "### Autopilot-full\n",
+        "### Autopilot-full\n\n> **No-Merge Default (PES Policy):** `PR_READY` is the default delivery boundary. Do **not** invoke or execute this playbook to merge PRs, enable auto-merge, enter a merge queue, or push directly to the default branch unless the user explicitly commands a merge for a specific PR. Use `playbooks/autopilot-stack.md` instead, stop at `PR_READY`, and call `unwatch_pull_request` before handoff.\n",
+      );
+    }
+    out = out.replace(
+      "3. **Run owners in parallel off trunk, never stacked,** so each PR lands on its own.",
+      "3. **Run owners sequentially off trunk by default (`max_active_workers: 1`), never stacked,** so each PR lands on its own (parallel only when the user explicitly requests parallel execution). Under serial execution, finish the build owner at the code-ready SHA, run every verifier lane sequentially to terminal state, then dispatch a fresh merge-prep owner that checks out the existing PR branch at that verified SHA (rather than starting a new branch from trunk) and audits the merge-ready receipts before clearing the merge.",
+    );
+    out = out.replace(
+      "Once the swarm's lanes have started, merge prep rebases onto current trunk",
+      "Once the swarm's lanes have finished (in serial mode) or started (in explicit parallel mode), merge prep rebases onto current trunk",
+    );
+    out = out.replace(
+      "Replace a stuck agent at once, without waiting for its stop to land.",
+      "Cancel a stuck agent via `task_cancel` and confirm terminal status with no pending child runs via `task_status` before dispatching its replacement.",
+    );
+  } else if (relPath === "skills/pes-mode/playbooks/feature.md") {
+    out = out.replace("7. If the design is contested, `interrogate` before shipping.", "7. If the design is contested, `interrogate` before opening a PR.");
+  } else if (relPath === "skills/pes-mode/playbooks/eval.md") {
+    out = out.replace(
+      /4\. \*\*Spawn N parallel candidates\*\*[^\n]*/,
+      "4. **Run N candidates** on different models per the **arena** skill's Phase B (sequentially by default; parallel only when explicitly requested). Each works in its own sanitized dir. Same prompt to each. Use each subagent's configured model and reasoning option per the Subagents section.",
+    );
+  } else if (relPath === "skills/pes-mode/playbooks/hillclimb.md") {
+    out = out.replace(
+      "When several independent hypotheses are live, fan them to parallel subagents, each in its own worktree (the **separate-before-serializing-shared-state** principle skill).",
+      "When several independent hypotheses are live, test them sequentially by default (`max_active_workers: 1`), or in parallel worktrees only when the user explicitly requests parallel execution (the **separate-before-serializing-shared-state** principle skill).",
+    );
+  } else if (relPath === "skills/arena/SKILL.md") {
+    out = out.replace(
+      /3\. Pick the runners from the `arena runners` line[^\n]*/,
+      "3. Pick the runners from the `arena runners` line in the model sheet, by default one each on the entries in [Models](#models), using each entry's exact model and reasoning option (adaptive effort is disabled by default per the Subagents section of the **pes-mode** skill). An `auto` or `inherit-parent` entry is the parent model, so omit `target`. **No automatic model fallback:** if `delegate_task` rejects an entry, do not substitute another model or drop/replace silently—report the rejected target and error and stop that runner step. A model's family is the first segment of its ID's last `/` part, such as `claude`, `gpt`, or `gemini`, whatever provider instance serves it, except that Fable (`claude-fable-*`) is its own family. Spawn more for multiple design directions, and repeat one model when the work is generation-bound, not judgment-sensitive.",
+    );
+    out = out.replace(
+      "Spawn all N subagents in one message with `mode: \"async\"`, each with the task",
+      "By default (`max_active_workers: 1`), dispatch the N candidates **sequentially**, one `delegate_task` (`mode: \"async\"`) at a time, confirming terminal status and no pending child runs via `task_status` before dispatching the next candidate (parallel dispatch in one message is used only when the user explicitly requests parallel execution). Give each candidate the task",
+    );
+    out = out.replace(
+      "If `delegate_task` rejects an entry, use another target of the same family from `orchestrator_capabilities`, then the next such entry, or skip the judge, and say so.",
+      "If `delegate_task` rejects the selected judge target, report the rejected target and error and stop Phase C (no automatic fallback).",
+    );
+  } else if (relPath === "skills/swarm/SKILL.md") {
+    out = out.replace(
+      /3\. Pick the worker model from the `swarm workers` line[^\n]*/,
+      "3. Pick the worker model from the `swarm workers` line in the model sheet, using its exact model and reasoning option (adaptive effort is disabled by default per the Subagents section of the **pes-mode** skill). If the sheet or that line is missing, use the default in [Models](#models). For `auto` or `inherit-parent`, omit `target` so the workers run on the parent model. **No automatic model fallback:** if `delegate_task` rejects a configured target, report the rejected target and error and stop the affected step rather than substituting another model. For a model race, name each arm's model up front.",
+    );
+    out = out.replace(
+      "Spawn all N workers in one response as `delegate_task` calls with `mode: \"async\"` and the step 3 `target`, left unset for `auto` or `inherit-parent`.",
+      "By default (`max_active_workers: 1`), dispatch the N workers **sequentially**, one `delegate_task` call (`mode: \"async\"`) at a time with the step 3 `target` (left unset for `auto` or `inherit-parent`), confirming terminal status and no pending child runs via `task_status` before dispatching the next worker. Dispatch all N in one response only when the user explicitly requests parallel execution.",
+    );
+  } else if (relPath === "skills/interrogate/SKILL.md") {
+    out = out.replace(
+      "Spawn each adversary as a `delegate_task` child with `role: \"review\"` and no persona brief.",
+      "Dispatch each adversary **sequentially** (`max_active_workers: 1` by default, confirming terminal status and no pending child runs via `task_status` before starting the next adversary; parallel only if the user explicitly asks) as a `delegate_task` child with `role: \"review\"` and no persona brief.",
+    );
+  } else if (relPath === "skills/figure-it-out/SKILL.md") {
+    out = out.replace(
+      "- Decide what fans out. Parallelize only across seams, and give each worker its own worktree or branch (the **separate-before-serializing-shared-state** principle skill). Don't over-fan. Use each subagent's configured model and reasoning option per the Subagents section of the **pes-mode** skill.",
+      "- Decide what fans out. By default (`max_active_workers: 1`), execute independent units sequentially, confirming terminal status and no pending child runs via `task_status` before dispatching the next worker; parallelize across seams only when the user explicitly requests parallel execution, giving each worker its own worktree or branch (the **separate-before-serializing-shared-state** principle skill). Use each subagent's configured model and reasoning option per the Subagents section of the **pes-mode** skill.",
+    );
+  } else if (relPath === "skills/recall/SKILL.md") {
+    out = out.replace(
+      /3\. Fan out across your chat history\. Spawn parallel subagents[^\n]*/,
+      "3. Fan out across your chat history. Dispatch subagents sequentially (`max_active_workers: 1` by default, confirming terminal status before the next; parallel only when the user explicitly asks), each taking a slice of the corpus using the configured model and reasoning option per the Subagents section of the **pes-mode** skill. Tell every subagent to order candidates by `updatedAt` from `t3_thread_list` and never by thread ID, grep the topic first and then read only the matching chats and only their relevant regions, and skip the current chat plus obvious noise (subagent, eval, and test chats). Each returns the same schema, one block per chat: topic, the user's goal, decisions, open threads, struggles and corrections, and artifacts (PRs, tickets, branches), each citing the thread ID. For one or two chats, skip the fan-out and search directly. The raw transcripts stay in the subagents. The main thread gets only their findings.",
+    );
+    out = out.replace(
+      "Spawn one investigator per source, each a `delegate_task` child with full tool access, MCP included, and ask each \"what's the current state, what's been tried and didn't hold, and what are users still reporting\". Run them in parallel with the chat-history mining.",
+      "Dispatch one investigator per source sequentially (`max_active_workers: 1` by default; parallel only when explicitly requested), each a `delegate_task` child with full tool access, MCP included, and ask each \"what's the current state, what's been tried and didn't hold, and what are users still reporting\".",
+    );
+  } else if (relPath === "skills/automate-me/SKILL.md") {
+    out = out.replace(
+      "Run multiple parallel subagents across slices of history (e.g. last 2-4 weeks, split into 3 slices so each has enough material). Use each subagent's configured model and reasoning option per the Subagents section of the **pes-mode** skill.",
+      "Dispatch subagents across slices of history (e.g. last 2-4 weeks, split into 3 slices so each has enough material) sequentially (`max_active_workers: 1` by default; parallel only when the user explicitly requests it), using the configured model and reasoning option per the Subagents section of the **pes-mode** skill.",
+    );
+  } else if (relPath === "tools/install/antigravity.mjs") {
+    out = out.replace(
+      'import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";',
+      'import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";',
+    );
+    out = out.replace(
+      "  const fresh = tempBeside(path);\n  cpSync(pluginRoot, fresh, { recursive: true });\n  writeFileSync(join(fresh, \"hooks.json\"), hooksFile(platform));\n  const old = existsSync(path) ? tempBeside(path) : undefined;\n  if (old) renameSync(path, old);\n  renameSync(fresh, path);\n  if (old) rmSync(old, { recursive: true, force: true });",
+      "  const fresh = tempBeside(path);\n  let old;\n  try {\n    cpSync(pluginRoot, fresh, { recursive: true });\n    writeFileSync(join(fresh, \"hooks.json\"), hooksFile(platform));\n    old = existsSync(path) ? tempBeside(path) : undefined;\n    if (old) renameSync(path, old);\n    renameSync(fresh, path);\n  } catch (err) {\n    // Rollback: remove our failed temp dir first; restore old only if path did not fail due to a concurrent occupant.\n    rmSync(fresh, { recursive: true, force: true });\n    const occupied = err?.code === \"ENOTEMPTY\" || err?.code === \"EEXIST\" || err?.code === \"EISDIR\";\n    if (!occupied && old && existsSync(old) && !lstatSync(path, { throwIfNoEntry: false })) {\n      renameSync(old, path);\n    }\n    throw err;\n  }\n  if (old) rmSync(old, { recursive: true, force: true });",
+    );
+  } else if (relPath === "tools/install/kiro.mjs") {
+    out = out.replace(
+      /function replaceCopy\(path, state, hooks, context\) \{[\s\S]*?\n\}/,
+      `function replaceCopy(path, state, hooks, context) {
+  if (state.kind === "current") return [];
+  const fresh = tempBeside(path);
+  let old;
+  try {
+    // cpSync copies a linked root as the link, so the record would land in the source.
+    cpSync(realpathSync(context.pluginRoot), fresh, { recursive: true });
+    writeRecord(fresh, context.version, hooks, state.record);
+    old = lstatSync(path, { throwIfNoEntry: false }) ? tempBeside(path) : undefined;
+    if (old) renameSync(path, old);
+    // Checked again once moved aside, so nothing that landed at the path after
+    // copyState read it gets deleted.
+    if (old && theirs(copyState(old, context))) {
+      renameSync(old, path);
+      old = undefined;
+      throw new Error(\`\${path} changed while the installer ran, so the installer left it as it was\`);
+    }
+    renameSync(fresh, path);
+  } catch (err) {
+    // Rollback: remove our failed temp dir first; restore old only if path did not fail due to a concurrent occupant.
+    rmSync(fresh, { recursive: true, force: true });
+    const occupied = err?.code === "ENOTEMPTY" || err?.code === "EEXIST" || err?.code === "EISDIR";
+    if (!occupied && old && lstatSync(old, { throwIfNoEntry: false }) && !lstatSync(path, { throwIfNoEntry: false })) {
+      renameSync(old, path);
+    }
+    throw err;
+  }
+  if (old) rmSync(old, { recursive: true, force: true });
+  return [copyStep(state, context.version)];
+}`,
+    );
+  } else if (relPath === "tools/install/common.mjs") {
+    out = out.replace(
+      /export function writeAtomic\(path, text, like = path\) \{[\s\S]*?\n\}/,
+      `export function writeAtomic(path, text, like = path) {
+  const target = existsSync(path) ? realpathSync(path) : path;
+  const tmp = tempBeside(target);
+  try {
+    writeFileSync(tmp, text, { flag: "wx" });
+    const old = statSync(like, { throwIfNoEntry: false });
+    if (old) {
+      chmodSync(tmp, old.mode & 0o7777);
+      try {
+        chownSync(tmp, old.uid, old.gid);
+      } catch (err) {
+        if (err.code !== "EPERM") throw err;
+      }
+    }
+    renameSync(tmp, target);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}`,
+    );
+  } else if (relPath === "tools/install/sheet.mjs") {
+    out = out.replace(
+      'import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync } from "node:fs";',
+      'import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";',
+    );
+    out = out.replace(
+      /function link\(target, path\) \{[\s\S]*?\n\}/,
+      `function link(target, path) {
+  const tmp = tempBeside(path);
+  try {
+    try {
+      symlinkSync(target, tmp);
+    } catch (err) {
+      if (err.code !== "EPERM") throw err;
+      if (isFile(path) && sameBytes(path, target)) return undefined;
+      writeAtomic(path, readFileSync(target), target);
+      return "copied";
+    }
+    renameSync(tmp, path);
+    return "linked";
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}`,
+    );
   }
 
   return out;

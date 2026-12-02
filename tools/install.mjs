@@ -122,7 +122,7 @@ async function run(argv, env, home) {
   );
   if (command === "uninstall") {
     const { uninstallPes } = await import("./install/uninstall.mjs");
-    return { report: await uninstallPes({ env, home, homes, settings, secretChecks, version: facts.version, source: source.arg }), json: values.json };
+    return { report: await uninstallPes({ env, home, homes, settings, secretChecks, version: facts.version, source: source.arg, pluginRoot: facts.pluginRoot }), json: values.json };
   }
   const report = { command, version: facts.version, source: source.arg, settings: { ...settings, checks: secretChecks }, homes: [] };
   for (const target of homes) {

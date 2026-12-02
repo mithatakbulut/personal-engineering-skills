@@ -2,19 +2,27 @@
 
 Applies on top of `plugins/pes` (`pes-mode` + bundled `file-pr`, `leaving-pr-comments`, `babysit-pr`).
 
-## 1. Serial Execution & Single Active Worker
+## 1. Serial Execution, Configured Models, & Adaptive Effort
 
-- `max_active_workers: 1` by default. Never run parallel `arena`, `swarm`, or multi-reviewer `interrogate` fan-outs unless the user explicitly asks for parallel execution.
+- `max_active_workers: 1` by default across every workflow (`arena`, `swarm`, `interrogate`, retries, recovery, and cancellation). Never run parallel fan-outs unless the user explicitly asks for parallel execution.
+- Confirm terminal status and no pending child runs (`hasPendingChildRuns` false/absent) via `task_status` before dispatching the next worker or replacement.
 - When using `interrogate` or `arena` in strict serial mode, dispatch one entry from `~/.config/pes/models.md` at a time and wait for terminal completion before dispatching the next.
-- Never silently substitute a model or effort level when `delegate_task` rejects a target (`model_unavailable` or disabled provider). Report the exact error and stop.
+- Respect explicitly configured model and effort assignments. Adaptive effort is disabled by default (`# adaptive effort: off`); never automatically raise or lower a configured reasoning option unless `# adaptive effort: on` is explicitly set in `~/.config/pes/models.md` or requested by the user.
+- Never silently substitute a model, provider, or parent target when `delegate_task` rejects a target (`model_unavailable`, disabled provider, or invalid target). Report the exact target and error and stop the affected step.
+- Delegated leaf workers must not recursively activate `pes-mode` orchestration or spawn subagents unless their kickoff brief explicitly authorizes it.
 - Record `requested` (`providerInstanceId`, `model`, `options`) and `observed` (`executedModel`, `options`) for every delegated task. Mark `executedModel: null` as `unknown` (observed on Antigravity and OpenCode).
 
 ## 2. No-Merge Default
 
 - Default stop point is a verified, merge-ready PR (`PR_READY`).
-- Never merge a PR, enable auto-merge, enter a merge queue, or push directly to the default branch.
+- Never implicitly merge a PR, enable auto-merge, enter a merge queue, or push directly to the default branch.
 - Do not invoke `pes-mode` playbooks that merge (`shipping`, `autopilot-full`); use `opening-a-pr`, `babysit`, or `autopilot-stack` instead.
 - Always call `unwatch_pull_request` before handing off to the user.
+
+## 3. Enforcement Boundary
+
+- The behavioral rules above (serial execution, no-fallback, no-merge, effort preservation, leaf non-recursion) are **instruction-based policies** enforced through skill, hook, and overlay prompts — not a deterministic runtime enforcement engine.
+- Deterministic guarantees are provided only by the distribution validator (`tools/validate-pes.mjs`) and installer/uninstaller tooling (`tools/install/*.mjs`).
 
 ## 3. Complementary PR Skills
 

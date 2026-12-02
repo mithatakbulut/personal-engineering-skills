@@ -5,7 +5,7 @@
 // writes ~/.gemini whatever GEMINI_HOME says, so the installer copies the
 // plugin tree into each profile itself. The older ACP runtime (1.4.x) that
 // earlier T3 releases installed loads no plugins or session-start hooks.
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { check, pluginIntact, readJson, tempBeside } from "./common.mjs";
@@ -53,11 +53,22 @@ export function installAntigravity(home, { pluginRoot, version, skills, platform
   // A whole tree swapped in by rename, so a session never loads half a plugin
   // and files a release dropped do not linger.
   const fresh = tempBeside(path);
-  cpSync(pluginRoot, fresh, { recursive: true });
-  writeFileSync(join(fresh, "hooks.json"), hooksFile(platform));
-  const old = existsSync(path) ? tempBeside(path) : undefined;
-  if (old) renameSync(path, old);
-  renameSync(fresh, path);
+  let old;
+  try {
+    cpSync(pluginRoot, fresh, { recursive: true });
+    writeFileSync(join(fresh, "hooks.json"), hooksFile(platform));
+    old = existsSync(path) ? tempBeside(path) : undefined;
+    if (old) renameSync(path, old);
+    renameSync(fresh, path);
+  } catch (err) {
+    // Rollback: remove our failed temp dir first; restore old only if path did not fail due to a concurrent occupant.
+    rmSync(fresh, { recursive: true, force: true });
+    const occupied = err?.code === "ENOTEMPTY" || err?.code === "EEXIST" || err?.code === "EISDIR";
+    if (!occupied && old && existsSync(old) && !lstatSync(path, { throwIfNoEntry: false })) {
+      renameSync(old, path);
+    }
+    throw err;
+  }
   if (old) rmSync(old, { recursive: true, force: true });
   return [before === undefined ? `installed ${version}` : before === version ? `reinstalled ${version}, whose files were missing or changed` : `updated ${before} to ${version}`];
 }
