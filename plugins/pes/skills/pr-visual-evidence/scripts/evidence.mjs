@@ -692,6 +692,11 @@ function mediaAttachments(manifest) {
   return manifest.artifacts.filter((artifact) => MEDIA_KINDS.has(artifact.kind) && artifact.file);
 }
 
+function attachSpec(artifact) {
+  const path = `./${artifact.file}`;
+  return VIDEO_EXTENSIONS.has(extname(artifact.file).toLowerCase()) ? path : `${path}#${artifact.alt}`;
+}
+
 function writeBody(dir, name, body) {
   const file = join(resolve(dir), name);
   writeFileSync(file, body.endsWith("\n") ? body : body + "\n");
@@ -734,7 +739,7 @@ export function publishEvidence(dir, options) {
       status: "dry-run",
       bodyFile,
       body,
-      attachments: media.map((artifact) => `./${artifact.file}#${artifact.alt}`),
+      attachments: media.map(attachSpec),
       url: current.url,
     };
   }
@@ -745,7 +750,7 @@ export function publishEvidence(dir, options) {
     return { status: "already-published", url: current.url, attachments: media.length };
   }
 
-  const attachments = media.map((artifact) => `./${artifact.file}#${artifact.alt}`);
+  const attachments = media.map(attachSpec);
   const edit = prEdit({ ghBin, repo, pr, bodyFile, attachments, cwd: dir });
   const after = prView({ ghBin, repo, pr });
   const found = new Map();

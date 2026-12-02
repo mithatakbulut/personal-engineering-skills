@@ -327,6 +327,9 @@ test("Publish attaches real media, preserves the body, and is idempotent", () =>
     assert.match(state.body, /## Visual Evidence/);
     assert.equal((state.body.match(/https:\/\/github\.com\/user-attachments\/assets\//g) || []).length, 3);
     assert.doesNotMatch(state.body, /\.\/artifacts\//);
+    const attachArgs = state.calls.flatMap((args) => args.filter((arg) => arg.startsWith("./artifacts/")));
+    assert.ok(attachArgs.some((arg) => arg.startsWith("./artifacts/before-page.png#") || arg.startsWith("./artifacts/before.png#")));
+    assert.ok(attachArgs.some((arg) => arg === "./artifacts/demo.webm"));
 
     const editCalls = state.calls.filter((args) => args[0] === "pr" && args[1] === "edit" && !args.includes("--help")).length;
     const second = callPublish(dir, gh.script);
