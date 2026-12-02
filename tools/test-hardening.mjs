@@ -9,6 +9,7 @@ import { installAntigravity } from "./install/antigravity.mjs";
 import { writeAtomic } from "./install/common.mjs";
 import { installKiro } from "./install/kiro.mjs";
 import { uninstallPes } from "./install/uninstall.mjs";
+import { transformText } from "./sync-upstream.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const PLUGIN_ROOT = join(ROOT, "plugins", "pes");
@@ -57,6 +58,27 @@ test("P0 Policy: no automatic model fallback or unguarded adaptive effort", () =
   assert.match(worker, /do not recursively activate `pes-mode` orchestration/);
   const agent = readFileSync(join(PLUGIN_ROOT, "agents/pes-agent.md"), "utf8");
   assert.match(agent, /do not recursively activate `pes-mode` orchestration/);
+
+  const autonomousRun = readFileSync(join(PLUGIN_ROOT, "skills/pes-mode/playbooks/autonomous-run.md"), "utf8");
+  assert.doesNotMatch(autonomousRun, /all N PRs merged/);
+  assert.match(autonomousRun, /PR_READY/);
+
+  const openingPr = readFileSync(join(PLUGIN_ROOT, "skills/pes-mode/playbooks/opening-a-pr.md"), "utf8");
+  assert.doesNotMatch(openingPr, /Before you commit, merge, or deploy/);
+});
+
+test("P1 Sync: transformText preserves activation, bypass, overrides, opt-out, and hardening overlays", () => {
+  const hook = transformText(readFileSync(join(PLUGIN_ROOT, "hooks/session-start-context.md"), "utf8"), "hooks/session-start-context.md");
+  assert.match(hook, /Automatically activate `pes:pes-mode`/);
+  assert.match(hook, /Keep simple questions, informational requests, and contained single-file\/one-line edits lightweight/);
+  assert.match(hook, /Explicit skill invocations/);
+  assert.match(hook, /Natural-language opt-outs/);
+  assert.match(hook, /does not recursively activate `pes-mode` orchestration/);
+
+  const mode = transformText(readFileSync(join(PLUGIN_ROOT, "skills/pes-mode/SKILL.md"), "utf8"), "skills/pes-mode/SKILL.md");
+  assert.match(mode, /narrowly scoped to the specific PR\(s\)/);
+  assert.match(mode, /No automatic model fallback by default/);
+  assert.match(mode, /max_active_workers: 1/);
 });
 
 test("P0 Uninstall: preserves user config, models.md, custom skills, and non-PES symlinks", async () => {
@@ -84,11 +106,15 @@ test("P0 Uninstall: preserves user config, models.md, custom skills, and non-PES
     mkdirSync(join(ocSkills, "my-custom-skill"), { recursive: true });
     writeFileSync(join(ocSkills, "my-custom-skill", "SKILL.md"), "# Custom\n");
 
-    // Antigravity profile with PES plugin + user config
+    // Antigravity profile with PES plugin + user-added & user-modified files + user config
     const agyDir = join(tmp, "agy-profile");
-    const agyPlugin = join(agyDir, "config", "plugins", "pes", ".antigravity-plugin");
-    mkdirSync(agyPlugin, { recursive: true });
-    writeFileSync(join(agyPlugin, "plugin.json"), '{"version":"0.1.0"}');
+    const agySkills = new Map([["pes-mode", readFileSync(join(PLUGIN_ROOT, "skills/pes-mode/SKILL.md"), "utf8")]]);
+    installAntigravity(
+      { harness: "antigravity", dir: agyDir, from: ["test"], bin: null },
+      { pluginRoot: PLUGIN_ROOT, version: "0.1.0", skills: agySkills, platform: "darwin" },
+    );
+    writeFileSync(join(agyDir, "config", "plugins", "pes", "user-note.md"), "keep-added\n");
+    writeFileSync(join(agyDir, "config", "plugins", "pes", "README.md"), "user-modified-readme\n");
     writeFileSync(join(agyDir, "config", "config.json"), '{"userPref":true}');
 
     // Claude home with user-owned regular pes-models.md (NOT a symlink to sheet)
@@ -116,7 +142,9 @@ test("P0 Uninstall: preserves user config, models.md, custom skills, and non-PES
     assert.equal(lstatSync(join(ocSkills, "file-pr"), { throwIfNoEntry: false }), undefined);
     assert.equal(lstatSync(join(ocSkills, "babysit-pr")).isSymbolicLink(), true);
     assert.equal(existsSync(join(ocSkills, "my-custom-skill", "SKILL.md")), true);
-    assert.equal(existsSync(join(agyDir, "config", "plugins", "pes")), false);
+    assert.equal(existsSync(join(agyDir, "config", "plugins", "pes", "user-note.md")), true);
+    assert.equal(readFileSync(join(agyDir, "config", "plugins", "pes", "README.md"), "utf8"), "user-modified-readme\n");
+    assert.equal(existsSync(join(agyDir, "config", "plugins", "pes", "hooks.json")), false);
     assert.equal(existsSync(join(agyDir, "config", "config.json")), true);
     assert.equal(existsSync(join(claudeDir, "pes-models.md")), true);
 

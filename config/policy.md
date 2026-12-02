@@ -15,7 +15,7 @@ Applies on top of `plugins/pes` (`pes-mode` + bundled `file-pr`, `leaving-pr-com
 ## 2. No-Merge Default
 
 - Default stop point is a verified, merge-ready PR (`PR_READY`).
-- Never implicitly merge a PR, enable auto-merge, enter a merge queue, or push directly to the default branch.
+- Never implicitly merge a PR, enable auto-merge, enter a merge queue, or push directly to the default branch. Explicit merge authorization is narrowly scoped to the specific PR(s) named by the user.
 - Do not invoke `pes-mode` playbooks that merge (`shipping`, `autopilot-full`); use `opening-a-pr`, `babysit`, or `autopilot-stack` instead.
 - Always call `unwatch_pull_request` before handing off to the user.
 

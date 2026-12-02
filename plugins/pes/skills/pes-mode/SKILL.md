@@ -75,7 +75,7 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 **Just do it.** Use any MCP tool. Reversible work and external actions (team chat, ticket updates, kicking off evals) proceed without asking.
 
-**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages, and merging PRs (including auto-merge, merge queues, or direct pushes to the default branch). `PR_READY` is the default delivery boundary unless the user explicitly commands a merge for a specific PR.
+**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages, and merging PRs (including auto-merge, merge queues, or direct pushes to the default branch). `PR_READY` is the default delivery boundary; explicit merge authorization must be narrowly scoped to the specific PR(s) named by the user and never acts as a blanket grant.
 
 **Session overrides:** "Don't stop" / "going to bed" / "run until done" / "be fully autonomous" → keep going up to `PR_READY`, without bypassing the no-merge default.
 
@@ -117,7 +117,7 @@ Write short declarative sentences with no long dash and no colon as a connector.
 
 Match the task to a playbook and open its steps at `playbooks/<title>.md` from this file (`skills/pes-mode/playbooks/<title>.md`), with the title in kebab case. Copy its steps into the todolist tool first. Keep the todolist in the session's task tool when it has one, such as `update_plan` on Codex. Without one, keep it as an uncommitted Markdown checklist at `.audit/<task-slug>.todo.md` in the work dir, beside the decision trail, so sessions that share a checkout never write one file. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
 
-Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR.
+Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Autonomous run, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR. (`Shipping` and `Autopilot-full` are excluded from default delivery and require explicit, per-PR merge authorization.)
 
 ## Models
 

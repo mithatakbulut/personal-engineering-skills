@@ -5,11 +5,30 @@
 // writes ~/.gemini whatever GEMINI_HOME says, so the installer copies the
 // plugin tree into each profile itself. The older ACP runtime (1.4.x) that
 // earlier T3 releases installed loads no plugins or session-start hooks.
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { check, pluginIntact, readJson, tempBeside } from "./common.mjs";
+import { INSTALL_RECORD } from "../plugin.mjs";
 
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+
+function* walkFiles(dir, prefix = "") {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) yield* walkFiles(join(dir, entry.name), join(prefix, entry.name));
+    else yield join(prefix, entry.name);
+  }
+}
+
+function writeAntigravityRecord(fresh, version) {
+  const hashes = {};
+  for (const rel of walkFiles(fresh)) {
+    hashes[rel] = sha256(readFileSync(join(fresh, rel)));
+  }
+  const record = { installer: "pes", version, files: Object.keys(hashes), hashes };
+  writeFileSync(join(fresh, INSTALL_RECORD), JSON.stringify(record, null, 2) + "\n", { flag: "wx" });
+}
 export const ANTIGRAVITY_MANIFEST = ".antigravity-plugin/plugin.json";
 // The install directory, which keys Antigravity's enabled state in config.json.
 const DIR = "pes";
@@ -57,6 +76,7 @@ export function installAntigravity(home, { pluginRoot, version, skills, platform
   try {
     cpSync(pluginRoot, fresh, { recursive: true });
     writeFileSync(join(fresh, "hooks.json"), hooksFile(platform));
+    writeAntigravityRecord(fresh, version);
     old = existsSync(path) ? tempBeside(path) : undefined;
     if (old) renameSync(path, old);
     renameSync(fresh, path);

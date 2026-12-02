@@ -145,6 +145,78 @@ function uninstallKiro(target, steps, checks) {
   }
 }
 
+function uninstallAntigravity(target, steps, checks, pluginRoot) {
+  const p = join(target.dir, "config", "plugins", "pes");
+  const st = lstatSync(p, { throwIfNoEntry: false });
+  if (!st) return;
+  if (st.isSymbolicLink() || !st.isDirectory()) {
+    checks.push(check("uninstall", false, `${p} is a symlink or non-directory; preserved`, `inspect ${p} manually`, true));
+    return;
+  }
+
+  const recordPath = join(p, INSTALL_RECORD);
+  let record;
+  if (existsSync(recordPath)) {
+    try {
+      record = readJson(recordPath);
+    } catch (err) {
+      checks.push(check("uninstall", false, `cannot read ${recordPath}: ${err.message}`, `inspect ${p} manually`));
+      return;
+    }
+  }
+
+  if (record?.installer === "pes" && Array.isArray(record.files) && record.hashes) {
+    const listed = new Set([...record.files, INSTALL_RECORD]);
+    const preserved = [];
+    for (const rel of walkFiles(p)) {
+      if (!listed.has(rel)) {
+        preserved.push(rel);
+      } else if (rel !== INSTALL_RECORD && sha256(readFileSync(join(p, rel))) !== record.hashes[rel]) {
+        preserved.push(rel);
+      }
+    }
+    if (preserved.length === 0) {
+      removeManagedFile(p, steps, checks);
+      return;
+    }
+    for (const rel of listed) {
+      if (rel !== INSTALL_RECORD && preserved.includes(rel)) continue;
+      if (isRealSubpath(p, rel)) rmSync(join(p, rel), { force: true });
+    }
+    steps.push(`removed unmodified PES-managed files in ${p}`);
+    checks.push(check("uninstall", false, `preserved user-added or modified files in ${p}: ${preserved.join(", ")}`, `inspect ${p} manually`, true));
+    return;
+  }
+
+  // Legacy install without .pes-install.json: only remove files byte-identical to pluginRoot (never user-added or modified files).
+  if (pluginRoot && existsSync(pluginRoot)) {
+    const preserved = [];
+    const removable = [];
+    for (const rel of walkFiles(p)) {
+      const src = join(pluginRoot, rel);
+      const dst = join(p, rel);
+      const isSameAsSource = existsSync(src) && lstatSync(src).isFile() && readFileSync(dst).equals(readFileSync(src));
+      const isGeneratedHooks = rel === "hooks.json" && lstatSync(dst).isFile() && readFileSync(dst, "utf8").includes('"pes"');
+      if (isSameAsSource || isGeneratedHooks) removable.push(rel);
+      else preserved.push(rel);
+    }
+    if (preserved.length === 0 && removable.length > 0) {
+      removeManagedFile(p, steps, checks);
+      return;
+    }
+    for (const rel of removable) {
+      if (isRealSubpath(p, rel)) rmSync(join(p, rel), { force: true });
+    }
+    if (removable.length) steps.push(`removed unmodified PES-managed files in ${p}`);
+    if (preserved.length) {
+      checks.push(check("uninstall", false, `preserved user-added or modified files in ${p}: ${preserved.join(", ")}`, `inspect ${p} manually`, true));
+    }
+    return;
+  }
+
+  checks.push(check("uninstall", false, `${p} has no verified PES install record; preserved`, `inspect ${p} manually`, true));
+}
+
 export async function uninstallPes({ env, home, homes, settings, secretChecks, version, source, pluginRoot }) {
   const sheet = sheetPath(env, home);
   const rows = [];
@@ -154,15 +226,7 @@ export async function uninstallPes({ env, home, homes, settings, secretChecks, v
     const checks = [];
 
     if (target.harness === "antigravity") {
-      const p = join(target.dir, "config", "plugins", "pes");
-      const st = lstatSync(p, { throwIfNoEntry: false });
-      if (st) {
-        if (existsSync(join(p, ".antigravity-plugin", "plugin.json")) || st.isSymbolicLink()) {
-          removeManagedFile(p, steps, checks);
-        } else {
-          checks.push(check("uninstall", false, `${p} is not a verified PES Antigravity plugin`, `inspect ${p} manually`, true));
-        }
-      }
+      uninstallAntigravity(target, steps, checks, pluginRoot);
     } else if (target.harness === "claude") {
       if (claudeInstalled(target.dir)) {
         if (!hasCli(target.bin)) {

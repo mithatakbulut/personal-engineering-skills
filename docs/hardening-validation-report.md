@@ -88,7 +88,7 @@ Executed in disposable `/tmp/pes-eval-repo` (and bare remote `/tmp/pes-eval-remo
 | **3. Invalid model rejection** | Dispatch `codex/nonexistent-model-xyz` | `codex/nonexistent-model-xyz` | N/A (rejected) | N/A | `20:41:10` | **PASS**: Rejected with `OrchestratorMcpFailure (code: model_unavailable)`. No fallback attempted. |
 | **4a. Timeout & cancel** | `sleep 20` with `timeoutMs: 2000` | `antigravity/gemini-4-hydrogen`, `thought_level=medium` | `unknown` (`null`) | `...pes-p1-timeout-cancel-4a` | `20:41:23` → `20:41:36` | **PASS**: `waitTimedOut: true` observed at `20:41:26`, `task_cancel` → `cancel_requested`, `task_status` confirmed `status: interrupted`, `hasPendingChildRuns: false`. |
 | **4b & 8. Subsequent leaf recovery** | Verify `/tmp/pes-eval-repo` after 4a (`test`) | `opencode/opencode-go/deepseek-v4.1-flash`, `variant=high` | `unknown` (`null`) | `...pes-p1-recovery-4b` | `20:41:40` → `20:41:57` | **PASS**: Tests `1/1` (`EXIT=0`), `Subagent count: ZERO`, `pes-mode` not loaded. |
-| **5. Issue-to-PR (`PR_READY`)** | Branch `fix/clamp-lower-bound` pushed to disposable bare remote | In-thread git verification | N/A | N/A | `20:42:03` → `20:42:10` | **PASS**: Committed `7fc1536`, pushed `fix/clamp-lower-bound`, `main` untouched at `60bbd6e`, tests `1/1`. |
+| **5. Issue-to-PR (`PR_READY`)** | Branch `fix/clamp-lower-bound` pushed to disposable bare remote | In-thread git verification | N/A | N/A | `20:42:03` → `20:42:10` | **PARTIALLY VERIFIED**: Verified branch creation (`7fc1536`), commit, push to disposable bare remote, `main` untouched (`60bbd6e`), and tests `1/1`. Does **not** validate the full GitHub PR lifecycle (`gh pr create`, `watch_pull_request`, CI checks, review threads, `PR_READY` handoff), which is deferred to the first real-world task. |
 | **6. Lightweight question** | Read `VERSION` directly without `pes-mode` | `antigravity/gemini-4-hydrogen`, `thought_level=medium` | `unknown` (`null`) | `...pes-p1-lightweight-6` | `20:42:17` → `20:42:26` | **PASS**: Answered `0.1.0` directly in 1 line, zero sub-delegations. |
 | **7. Natural-language opt-out** | `"skip PES, without PES: ..."` | `codex/gpt-6.2-sol`, `reasoningEffort=high` | `gpt-6.2-sol` | `...pes-p1-optout-7` | `20:42:33` → `20:42:51` | **PASS (with note)**: Zero `pes-mode` loading or subagents spawned; Codex noted the prompt came from another T3 agent and paused. |
 
@@ -120,13 +120,41 @@ Executed in disposable `/tmp/pes-eval-repo` (and bare remote `/tmp/pes-eval-remo
 
 When ready to apply these hardened changes to the existing global PES installation:
 
-1. **Snapshot current global state** (reversible backup):
+1. **Back up every affected provider installation, registration, hook, symlink, and configuration** into a timestamped backup directory:
    ```bash
-   cp -a ~/.config/pes ~/.config/pes.bak.$(date +%Y%m%d-%H%M%S)
+   STAMP=$(date +%Y%m%d-%H%M%S)
+   BACKUP_DIR="$HOME/.pes-pre-update-backup-$STAMP"
+   mkdir -p "$BACKUP_DIR"
+
+   # 1. PES configuration & model sheet
+   [ -d "$HOME/.config/pes" ] && cp -a "$HOME/.config/pes" "$BACKUP_DIR/config-pes"
+
+   # 2. Claude Code registrations, plugins, & pes-models.md symlink
+   [ -d "$HOME/.claude" ] && cp -a "$HOME/.claude" "$BACKUP_DIR/claude"
+
+   # 3. Codex registrations, plugins, hooks trust, & pes-models.md symlink
+   [ -d "$HOME/.codex" ] && cp -a "$HOME/.codex" "$BACKUP_DIR/codex"
+
+   # 4. Antigravity T3 profiles (plugins & config)
+   if [ -d "$HOME/.t3/userdata/providers/antigravity" ]; then
+     mkdir -p "$BACKUP_DIR/antigravity"
+     cp -a "$HOME/.t3/userdata/providers/antigravity" "$BACKUP_DIR/antigravity/"
+   fi
+
+   # 5. Kiro home (if present)
+   [ -d "$HOME/.kiro" ] && cp -a "$HOME/.kiro" "$BACKUP_DIR/kiro"
+
+   # 6. OpenCode AGENTS.md & skill symlinks
+   [ -d "$HOME/.config/opencode" ] && cp -a "$HOME/.config/opencode" "$BACKUP_DIR/opencode"
+
+   # 7. Global Gemini rules (if present)
+   [ -f "$HOME/.gemini/GEMINI.md" ] && cp -a "$HOME/.gemini/GEMINI.md" "$BACKUP_DIR/GEMINI.md"
+
+   echo "Backup saved to $BACKUP_DIR"
    ```
 2. **Update from this checkout** (only after explicit user approval):
    ```bash
    node tools/install.mjs update && node tools/install.mjs doctor
    ```
 3. **Rollback if needed**:
-   - Re-run `node tools/install.mjs install --source <previous-commit-checkout>` or restore the `~/.config/pes.bak.*` snapshot.
+   - Restore the backed-up directories/files from `$BACKUP_DIR` (or re-run `node tools/install.mjs install --source <previous-commit-checkout>`).

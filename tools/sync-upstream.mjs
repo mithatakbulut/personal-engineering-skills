@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -31,7 +32,7 @@ function verifyCheckout(dir, expected, allowUnpinned, name) {
   return actual;
 }
 
-function transformText(text, relPath) {
+export function transformText(text, relPath) {
   let out = text;
 
   // 1. Specific identifiers & paths first
@@ -105,7 +106,11 @@ function applyPesOverlays(out, relPath) {
     );
     out = out.replace(
       "**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages.\n\n**Session overrides:** \"Don't stop\" / \"going to bed\" / \"run until done\" / \"be fully autonomous\" → keep going.",
-      "**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages, and merging PRs (including auto-merge, merge queues, or direct pushes to the default branch). `PR_READY` is the default delivery boundary unless the user explicitly commands a merge for a specific PR.\n\n**Session overrides:** \"Don't stop\" / \"going to bed\" / \"run until done\" / \"be fully autonomous\" → keep going up to `PR_READY`, without bypassing the no-merge default.",
+      "**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages, and merging PRs (including auto-merge, merge queues, or direct pushes to the default branch). `PR_READY` is the default delivery boundary; explicit merge authorization must be narrowly scoped to the specific PR(s) named by the user and never acts as a blanket grant.\n\n**Session overrides:** \"Don't stop\" / \"going to bed\" / \"run until done\" / \"be fully autonomous\" → keep going up to `PR_READY`, without bypassing the no-merge default.",
+    );
+    out = out.replace(
+      "Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR.",
+      "Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Autonomous run, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR. (`Shipping` and `Autopilot-full` are excluded from default delivery and require explicit, per-PR merge authorization.)",
     );
     out = out.replace(
       /\*\*Match the model to the job\.\*\*[^\n]*/,
@@ -176,6 +181,10 @@ function applyPesOverlays(out, relPath) {
     );
   } else if (relPath === "skills/pes-mode/playbooks/feature.md") {
     out = out.replace("7. If the design is contested, `interrogate` before shipping.", "7. If the design is contested, `interrogate` before opening a PR.");
+  } else if (relPath === "skills/pes-mode/playbooks/autonomous-run.md") {
+    out = out.replace("all N PRs merged", "all N PRs `PR_READY`");
+  } else if (relPath === "skills/pes-mode/playbooks/opening-a-pr.md") {
+    out = out.replace("Before you commit, merge, or deploy from a worktree", "Before you commit, open a PR, or deploy from a worktree");
   } else if (relPath === "skills/pes-mode/playbooks/eval.md") {
     out = out.replace(
       /4\. \*\*Spawn N parallel candidates\*\*[^\n]*/,
@@ -235,11 +244,19 @@ function applyPesOverlays(out, relPath) {
   } else if (relPath === "tools/install/antigravity.mjs") {
     out = out.replace(
       'import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";',
-      'import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";',
+      'import { createHash } from "node:crypto";\nimport { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";',
+    );
+    out = out.replace(
+      'import { check, pluginIntact, readJson, tempBeside } from "./common.mjs";',
+      'import { check, pluginIntact, readJson, tempBeside } from "./common.mjs";\nimport { INSTALL_RECORD } from "../plugin.mjs";',
+    );
+    out = out.replace(
+      'export const ANTIGRAVITY_MANIFEST = ".antigravity-plugin/plugin.json";',
+      'const sha256 = (data) => createHash("sha256").update(data).digest("hex");\n\nfunction* walkFiles(dir, prefix = "") {\n  for (const entry of readdirSync(dir, { withFileTypes: true })) {\n    if (entry.isDirectory()) yield* walkFiles(join(dir, entry.name), join(prefix, entry.name));\n    else yield join(prefix, entry.name);\n  }\n}\n\nfunction writeAntigravityRecord(fresh, version) {\n  const hashes = {};\n  for (const rel of walkFiles(fresh)) {\n    hashes[rel] = sha256(readFileSync(join(fresh, rel)));\n  }\n  const record = { installer: "pes", version, files: Object.keys(hashes), hashes };\n  writeFileSync(join(fresh, INSTALL_RECORD), JSON.stringify(record, null, 2) + "\\n", { flag: "wx" });\n}\n\nexport const ANTIGRAVITY_MANIFEST = ".antigravity-plugin/plugin.json";',
     );
     out = out.replace(
       "  const fresh = tempBeside(path);\n  cpSync(pluginRoot, fresh, { recursive: true });\n  writeFileSync(join(fresh, \"hooks.json\"), hooksFile(platform));\n  const old = existsSync(path) ? tempBeside(path) : undefined;\n  if (old) renameSync(path, old);\n  renameSync(fresh, path);\n  if (old) rmSync(old, { recursive: true, force: true });",
-      "  const fresh = tempBeside(path);\n  let old;\n  try {\n    cpSync(pluginRoot, fresh, { recursive: true });\n    writeFileSync(join(fresh, \"hooks.json\"), hooksFile(platform));\n    old = existsSync(path) ? tempBeside(path) : undefined;\n    if (old) renameSync(path, old);\n    renameSync(fresh, path);\n  } catch (err) {\n    // Rollback: remove our failed temp dir first; restore old only if path did not fail due to a concurrent occupant.\n    rmSync(fresh, { recursive: true, force: true });\n    const occupied = err?.code === \"ENOTEMPTY\" || err?.code === \"EEXIST\" || err?.code === \"EISDIR\";\n    if (!occupied && old && existsSync(old) && !lstatSync(path, { throwIfNoEntry: false })) {\n      renameSync(old, path);\n    }\n    throw err;\n  }\n  if (old) rmSync(old, { recursive: true, force: true });",
+      "  const fresh = tempBeside(path);\n  let old;\n  try {\n    cpSync(pluginRoot, fresh, { recursive: true });\n    writeFileSync(join(fresh, \"hooks.json\"), hooksFile(platform));\n    writeAntigravityRecord(fresh, version);\n    old = existsSync(path) ? tempBeside(path) : undefined;\n    if (old) renameSync(path, old);\n    renameSync(fresh, path);\n  } catch (err) {\n    // Rollback: remove our failed temp dir first; restore old only if path did not fail due to a concurrent occupant.\n    rmSync(fresh, { recursive: true, force: true });\n    const occupied = err?.code === \"ENOTEMPTY\" || err?.code === \"EEXIST\" || err?.code === \"EISDIR\";\n    if (!occupied && old && existsSync(old) && !lstatSync(path, { throwIfNoEntry: false })) {\n      renameSync(old, path);\n    }\n    throw err;\n  }\n  if (old) rmSync(old, { recursive: true, force: true });",
     );
   } else if (relPath === "tools/install/kiro.mjs") {
     out = out.replace(
@@ -360,71 +377,77 @@ function copyAndTransformTree(srcDir, dstDir, relPrefix = "") {
   }
 }
 
-const { values } = parseArgs({
-  options: {
-    "t3-pstack": { type: "string" },
-    tstack: { type: "string" },
-    "allow-unpinned": { type: "boolean", default: false },
-  },
-});
+function main() {
+  const { values } = parseArgs({
+    options: {
+      "t3-pstack": { type: "string" },
+      tstack: { type: "string" },
+      "allow-unpinned": { type: "boolean", default: false },
+    },
+  });
 
-if (!values["t3-pstack"] || !values.tstack) {
-  console.error("Usage: node tools/sync-upstream.mjs --t3-pstack <dir> --tstack <dir> [--allow-unpinned]");
-  process.exit(2);
+  if (!values["t3-pstack"] || !values.tstack) {
+    console.error("Usage: node tools/sync-upstream.mjs --t3-pstack <dir> --tstack <dir> [--allow-unpinned]");
+    process.exit(2);
+  }
+
+  const t3PstackDir = resolve(values["t3-pstack"]);
+  const tstackDir = resolve(values.tstack);
+
+  const t3Sha = verifyCheckout(t3PstackDir, expectedSha("primary_port"), values["allow-unpinned"], "t3-pstack");
+  const tstackSha = verifyCheckout(tstackDir, expectedSha("complementary_skills"), values["allow-unpinned"], "tstack");
+
+  // Rebuild plugins/pes cleanly
+  const pluginDst = join(ROOT, "plugins", "pes");
+  rmSync(pluginDst, { recursive: true, force: true });
+  copyAndTransformTree(join(t3PstackDir, "plugins", "pstack"), pluginDst);
+
+  // Bundle approved tstack subset inside plugins/pes/skills so plugin is 100% self-contained
+  for (const skill of ["file-pr", "leaving-pr-comments", "babysit-pr"]) {
+    const src = join(tstackDir, "skills", skill);
+    if (!existsSync(src)) throw new Error(`Missing tstack skill: ${src}`);
+    copyAndTransformTree(src, join(pluginDst, "skills", skill), `skills/${skill}`);
+  }
+
+  // Preserve license & third-party notices inside plugins/pes as well
+  for (const file of ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos", "THIRD_PARTY_NOTICES.md"]) {
+    if (existsSync(join(ROOT, file))) cpSync(join(ROOT, file), join(pluginDst, file));
+  }
+
+  // Marketplace manifests
+  for (const rel of [".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"]) {
+    const src = join(t3PstackDir, rel);
+    const dst = join(ROOT, rel);
+    mkdirSync(join(dst, ".."), { recursive: true });
+    writeFileSync(dst, transformText(readFileSync(src, "utf8"), rel));
+  }
+
+  // Installer tools (preserve tools/sync-upstream.mjs, tools/validate-pes.mjs, tools/install/opencode.mjs)
+  const toolsDst = join(ROOT, "tools");
+  copyAndTransformTree(join(t3PstackDir, "tools", "install"), join(toolsDst, "install"), "tools/install");
+  for (const f of ["install.mjs", "plugin.mjs"]) {
+    const src = join(t3PstackDir, "tools", f);
+    const mode = statSync(src).mode;
+    writeFileSync(join(toolsDst, f), transformText(readFileSync(src, "utf8"), `tools/${f}`), { mode });
+  }
+
+  // Recompute frozen-hooks.json hashes for the transformed PES hooks
+  const hookDigest = (text) => createHash("sha256").update(JSON.stringify(JSON.parse(text))).digest("hex");
+  const frozen = {
+    "plugins/pes/hooks/hooks.json": {
+      sha256: hookDigest(readFileSync(join(pluginDst, "hooks", "hooks.json"), "utf8")),
+      changedIn: VERSION,
+    },
+    "plugins/pes/hooks/codex-hooks.json": {
+      sha256: hookDigest(readFileSync(join(pluginDst, "hooks", "codex-hooks.json"), "utf8")),
+      changedIn: VERSION,
+    },
+  };
+  writeFileSync(join(toolsDst, "frozen-hooks.json"), JSON.stringify(frozen, null, 2) + "\n");
+
+  console.log(`Synced PES ${VERSION} from t3-pstack@${t3Sha.slice(0, 8)} + tstack@${tstackSha.slice(0, 8)}`);
 }
 
-const t3PstackDir = resolve(values["t3-pstack"]);
-const tstackDir = resolve(values.tstack);
-
-const t3Sha = verifyCheckout(t3PstackDir, expectedSha("primary_port"), values["allow-unpinned"], "t3-pstack");
-const tstackSha = verifyCheckout(tstackDir, expectedSha("complementary_skills"), values["allow-unpinned"], "tstack");
-
-// Rebuild plugins/pes cleanly
-const pluginDst = join(ROOT, "plugins", "pes");
-rmSync(pluginDst, { recursive: true, force: true });
-copyAndTransformTree(join(t3PstackDir, "plugins", "pstack"), pluginDst);
-
-// Bundle approved tstack subset inside plugins/pes/skills so plugin is 100% self-contained
-for (const skill of ["file-pr", "leaving-pr-comments", "babysit-pr"]) {
-  const src = join(tstackDir, "skills", skill);
-  if (!existsSync(src)) throw new Error(`Missing tstack skill: ${src}`);
-  copyAndTransformTree(src, join(pluginDst, "skills", skill), `skills/${skill}`);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main();
 }
-
-// Preserve license & third-party notices inside plugins/pes as well
-for (const file of ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos", "THIRD_PARTY_NOTICES.md"]) {
-  if (existsSync(join(ROOT, file))) cpSync(join(ROOT, file), join(pluginDst, file));
-}
-
-// Marketplace manifests
-for (const rel of [".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"]) {
-  const src = join(t3PstackDir, rel);
-  const dst = join(ROOT, rel);
-  mkdirSync(join(dst, ".."), { recursive: true });
-  writeFileSync(dst, transformText(readFileSync(src, "utf8"), rel));
-}
-
-// Installer tools (preserve tools/sync-upstream.mjs, tools/validate-pes.mjs, tools/install/opencode.mjs)
-const toolsDst = join(ROOT, "tools");
-copyAndTransformTree(join(t3PstackDir, "tools", "install"), join(toolsDst, "install"), "tools/install");
-for (const f of ["install.mjs", "plugin.mjs"]) {
-  const src = join(t3PstackDir, "tools", f);
-  const mode = statSync(src).mode;
-  writeFileSync(join(toolsDst, f), transformText(readFileSync(src, "utf8"), `tools/${f}`), { mode });
-}
-
-// Recompute frozen-hooks.json hashes for the transformed PES hooks
-const hookDigest = (text) => createHash("sha256").update(JSON.stringify(JSON.parse(text))).digest("hex");
-const frozen = {
-  "plugins/pes/hooks/hooks.json": {
-    sha256: hookDigest(readFileSync(join(pluginDst, "hooks", "hooks.json"), "utf8")),
-    changedIn: VERSION,
-  },
-  "plugins/pes/hooks/codex-hooks.json": {
-    sha256: hookDigest(readFileSync(join(pluginDst, "hooks", "codex-hooks.json"), "utf8")),
-    changedIn: VERSION,
-  },
-};
-writeFileSync(join(toolsDst, "frozen-hooks.json"), JSON.stringify(frozen, null, 2) + "\n");
-
-console.log(`Synced PES ${VERSION} from t3-pstack@${t3Sha.slice(0, 8)} + tstack@${tstackSha.slice(0, 8)}`);
