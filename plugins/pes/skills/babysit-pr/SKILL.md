@@ -116,6 +116,13 @@ Keep an eye on changes to `main` and rebase when needed. `pr-wait` reports when
 new base commits touch this PR's files, and when the PR becomes BEHIND or DIRTY.
 `watch_pull_request` reports conflicts only, so check for BEHIND yourself
 before you call the PR ready.
+
+When the branch conflicts, do not improvise a resolution. If the user asked you
+to fix it, load `../fix-merge-conflicts/SKILL.md` and preserve both sides'
+intent; a rebase of a pushed branch still needs explicit force-push
+authorization. If you are babysitting someone else's PR, report the branch that
+needs the rebase and stop.
+
 If an overlapping PR makes this one obsolete, stop monitoring, report it to the
 user, and ask before closing the PR unless closure was explicitly authorized.
 
