@@ -287,6 +287,28 @@ test("Upsert preserves the existing body and never duplicates its own section", 
     assert.match(inserted, /Human notes/);
     assert.equal((inserted.match(/## Visual Evidence/g) || []).length, 1);
     assert.equal((inserted.match(/<!-- pes-evidence:start/g) || []).length, 1);
+    const insertedAgain = upsertSection(inserted, section);
+    assert.equal(insertedAgain, inserted);
+    assert.equal((insertedAgain.match(/## Visual Evidence/g) || []).length, 1);
+  });
+});
+
+test("Verification detail is scanned for secrets before publication", () => {
+  withDir((dir) => {
+    const manifest = manifestFor(dir, { change: "cli-tui" });
+    addArtifact(dir, manifest, { kind: "terminal", role: "after", text: "all checks passed", label: "Terminal" });
+    noteVerification(manifest, { label: "Auth", result: "PASS", detail: "token=ghp_abcdefghijklmnopqrstuvwxyz123456" });
+    assert.throws(() => markReviewed(manifest, {}), /secret-like/);
+  });
+});
+
+test("Animation accepts a demo recording and rejects a missing one", () => {
+  withDir((dir) => {
+    const manifest = manifestFor(dir, { change: "animation" });
+    manifest.candidate = CANDIDATE;
+    assert.equal(checkEvidence(dir, manifest).ok, false);
+    addArtifact(dir, manifest, { kind: "recording", role: "demo", file: writeWebm(dir), label: "Interaction demo" });
+    assert.equal(checkEvidence(dir, manifest).ok, true);
   });
 });
 
@@ -376,8 +398,29 @@ test("A completely failed upload restores the previous body and fabricates no UR
   });
 });
 
-test("A partial upload discloses the failure and publishes only real URLs", () => {
+test("An unrelated attachment URL does not make a failed upload look successful", () => {
   withDir((dir) => {
+    process.env.FAKE_GH_FAIL = "before.png,after.png";
+    try {
+      const manifest = manifestFor(dir);
+      addVisualPair(dir, manifest);
+      manifest.candidate = CANDIDATE;
+      markReviewed(manifest, {});
+      writeManifest(dir, manifest);
+      const gh = fakeGh(dir);
+      const original = "Existing description.\n\n![Before](https://github.com/user-attachments/assets/unrelated)\n";
+      const state = JSON.parse(readFileSync(gh.state, "utf8"));
+      state.body = original;
+      writeFileSync(gh.state, JSON.stringify(state));
+      assert.throws(() => callPublish(dir, gh.script), /previous PR body was restored/);
+      assert.equal(JSON.parse(readFileSync(gh.state, "utf8")).body, original);
+    } finally {
+      delete process.env.FAKE_GH_FAIL;
+    }
+  });
+});
+
+test("A partial upload discloses the failure and publishes only real URLs", () => {  withDir((dir) => {
     process.env.FAKE_GH_FAIL = "after.png";
     try {
       const manifest = manifestFor(dir);

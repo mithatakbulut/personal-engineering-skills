@@ -5,6 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -236,7 +237,7 @@ export function writeManifest(dir, manifest) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}`;
   manifest.updatedAt = new Date().toISOString();
-  writeFileSync(tmp, JSON.stringify(manifest, null, 2) + "\n");
+  writeFileSync(tmp, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600 });
   renameSync(tmp, file);
 }
 
@@ -355,7 +356,7 @@ export function addArtifact(dir, manifest, flags) {
     digest = sha256(buffer);
     if (storedText === undefined && TEXT_KINDS.has(kind)) storedText = buffer.toString("utf8");
     const artifactsDir = join(resolve(dir), "artifacts");
-    mkdirSync(artifactsDir, { recursive: true });
+    mkdirSync(artifactsDir, { recursive: true, mode: 0o700 });
     const destination = join(artifactsDir, basename(source));
     let target = destination;
     let index = 2;
@@ -364,6 +365,7 @@ export function addArtifact(dir, manifest, flags) {
       index += 1;
     }
     if (resolve(target) !== source) copyFileSync(source, target);
+    chmodSync(target, 0o600);
     relativeFile = relative(resolve(dir), target).split(sep).join("/");
   } else {
     storedText = String(storedText).slice(0, 200000);
@@ -468,8 +470,12 @@ export function checkEvidence(dir, manifest, options = {}) {
 
   const required = PROFILES[profile].required;
   for (const [kind, role] of required) {
+    if (profile === "animation" && kind === "recording" && role === "after") continue;
     if ((profile === "mobile" || profile === "desktop") && kind === "screenshot" && role === "after") continue;
     if (!artifactHas(manifest, kind, role)) errors.push(`missing ${role} ${kind} for ${profile}`);
+  }
+  if (profile === "animation" && !manifest.artifacts.some((artifact) => artifact.kind === "recording")) {
+    errors.push("animation change needs a recording");
   }
   if ((profile === "mobile" || profile === "desktop") &&
       !artifactHas(manifest, "screenshot", "after") && !artifactHas(manifest, "recording", "after")) {
@@ -616,9 +622,21 @@ export function renderSection(manifest, options = {}) {
 
 const MARKER = /<!-- pes-evidence:start[^>]*-->[\s\S]*?<!-- pes-evidence:end -->\n?/;
 
+function evidenceBlock(body) {
+  return String(body || "").match(MARKER)?.[0] || "";
+}
+
 export function upsertSection(body, section) {
   const text = body || "";
-  if (MARKER.test(text)) return text.replace(MARKER, section.trimEnd() + "\n");
+  if (MARKER.test(text)) {
+    const index = text.search(MARKER);
+    const before = text.slice(0, index).replace(/\s+$/, "");
+    const hasPrecedingHeading = /(?:^|\n)## (Visual Evidence|Evidence)\s*$/.test(before);
+    const replacement = hasPrecedingHeading
+      ? section.replace(/^(<!-- pes-evidence:start[^>]*-->\n)## [^\n]*\n+/, "$1")
+      : section;
+    return text.replace(MARKER, replacement.trimEnd() + "\n");
+  }
   const lines = text.split("\n");
   const headingIndex = lines.findIndex((line) => /^## (Visual Evidence|Evidence)\s*$/.test(line));
   if (headingIndex >= 0) {
@@ -690,15 +708,17 @@ export function prEdit({ ghBin, repo, pr, bodyFile, attachments = [], cwd }) {
 
 function attachmentUrlFor(body, artifact) {
   if (!artifact.file) return null;
+  const block = evidenceBlock(body);
+  if (!block) return null;
   const isVideo = VIDEO_EXTENSIONS.has(extname(artifact.file).toLowerCase());
   if (isVideo) {
     const marker = escapeRegExp(artifact.id);
-    const pattern = new RegExp(`<!-- pes-evidence:video:${marker} -->\\s*(https://github\\.com/user-attachments/assets/[^\\s)<>]+)`);
-    return body.match(pattern)?.[1] || null;
+    const pattern = new RegExp(`<!-- pes-evidence:video:${marker} -->\\s*(https://[^/\\s]+/user-attachments/assets/[^\\s)<>]+)`);
+    return block.match(pattern)?.[1] || null;
   }
   const alt = escapeRegExp(escapeAlt(artifact.alt));
-  const pattern = new RegExp(`!\\[${alt}\\]\\((https://github\\.com/user-attachments/assets/[^)]+)\\)`);
-  return body.match(pattern)?.[1] || null;
+  const pattern = new RegExp(`!\\[${alt}\\]\\((https://[^/\\s]+/user-attachments/assets/[^)]+)\\)`);
+  return block.match(pattern)?.[1] || null;
 }
 
 function mediaAttachments(manifest) {
@@ -712,7 +732,7 @@ function attachSpec(artifact) {
 
 function writeBody(dir, name, body) {
   const file = join(resolve(dir), name);
-  writeFileSync(file, body.endsWith("\n") ? body : body + "\n");
+  writeFileSync(file, body.endsWith("\n") ? body : body + "\n", { mode: 0o600 });
   return file;
 }
 
@@ -742,6 +762,13 @@ export function publishEvidence(dir, options) {
   const media = textOnly ? [] : mediaAttachments(manifest);
   if (media.length > MAX_ATTACHMENTS) throw new CliError(`Too many attachments: ${media.length} > ${MAX_ATTACHMENTS}`, 2);
   const limitationText = limitation || (textOnly && allMedia.length ? "Visual attachments were not published; the published evidence is text only." : undefined);
+  const limitationFlags = scanPrivacy({ name: "limitation", text: limitationText || "" });
+  if (limitationFlags.some((flag) => flag.type === "secret")) {
+    throw new CliError("The evidence limitation contains secret-like content; remove it before publishing.", 2);
+  }
+  if (limitationFlags.some((flag) => flag.type === "pii")) {
+    throw new CliError("The evidence limitation may contain an email address; remove it before publishing.", 2);
+  }
   const section = renderSection(publishManifest, { limitation: limitationText });
   if (!section) throw new CliError("No evidence to publish.", 2);
   const body = upsertSection(current.body || "", section);
@@ -758,8 +785,9 @@ export function publishEvidence(dir, options) {
   }
 
   const digest = canonicalDigest(publishManifest);
-  const alreadyThere = String(current.body || "").includes(`<!-- pes-evidence:start sha256:${digest} -->`);
-  if (alreadyThere && media.every((artifact) => attachmentUrlFor(current.body, artifact))) {
+  const currentBlock = evidenceBlock(current.body);
+  const alreadyThere = currentBlock.includes(`<!-- pes-evidence:start sha256:${digest} -->`);
+  if (alreadyThere && media.every((artifact) => attachmentUrlFor(currentBlock, artifact))) {
     return { status: "already-published", url: current.url, attachments: media.length };
   }
 
@@ -802,6 +830,11 @@ export function publishEvidence(dir, options) {
   const partialBody = partialSection ? upsertSection(current.body || "", partialSection) : current.body || "";
   const partialFile = writeBody(dir, "pr-body.partial.md", partialBody);
   const repair = prEdit({ ghBin, repo, pr, bodyFile: partialFile, cwd: dir });
+  if (repair.status !== 0) {
+    const previousFile = writeBody(dir, "pr-body.previous.md", current.body || "");
+    prEdit({ ghBin, repo, pr, bodyFile: previousFile, cwd: dir });
+    throw new CliError(`Partial upload could not be cleaned up: ${repair.stderr.trim() || "body update failed"}. The previous PR body was restored.`, 1);
+  }
 
   return {
     status: "partial",
@@ -836,7 +869,7 @@ export function initManifest(dir, flags) {
     verification: [],
     limitations: [],
   };
-  mkdirSync(resolve(dir), { recursive: true });
+  mkdirSync(resolve(dir), { recursive: true, mode: 0o700 });
   writeManifest(dir, manifest);
   return manifest;
 }
@@ -855,7 +888,15 @@ export function noteVerification(manifest, flags) {
 
 export function markReviewed(manifest, flags) {
   const reviewer = String(flags.reviewer || "agent: visual check");
-  const flagsList = manifest.artifacts.flatMap((artifact) => artifact.privacyFlags || []);
+  const artifactFlags = manifest.artifacts.flatMap((artifact) => artifact.privacyFlags || []);
+  const extraFlags = scanPrivacy({
+    name: "verification and limitations",
+    text: [
+      ...manifest.verification.map((entry) => `${entry.label} ${entry.detail || ""}`),
+      ...(manifest.limitations || []),
+    ].join("\n"),
+  });
+  const flagsList = [...artifactFlags, ...extraFlags];
   const secrets = flagsList.filter((flag) => flag.type === "secret");
   if (secrets.length) throw new CliError(`Remove secret-like content before marking the evidence reviewed: ${secrets.map((flag) => flag.label).join(", ")}`, 2);
   const pii = flagsList.filter((flag) => flag.type === "pii");

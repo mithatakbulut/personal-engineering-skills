@@ -665,10 +665,7 @@ const REQUIRED_OVERLAYS = [
 ];
 
 function assertOverlays(root) {
-  const missing = REQUIRED_OVERLAYS.filter(([rel, marker]) => {
-    if (!existsSync(join(root, rel))) return false;
-    return !readFileSync(join(root, rel), "utf8").includes(marker);
-  });
+  const missing = REQUIRED_OVERLAYS.filter(([rel, marker]) => !readFileSync(join(root, rel), "utf8").includes(marker));
   if (missing.length) {
     throw new Error(`an upstream change stopped these overlays from applying:\n${missing.map(([rel, marker]) => `  ${rel}: ${marker}`).join("\n")}\nReview tools/sync-upstream.mjs before committing the sync.`);
   }

@@ -86,7 +86,7 @@ node <skill>/scripts/evidence.mjs check --dir "$EVIDENCE" --require-privacy
 
 A text artifact can be stored inline with `--text` or read from a file with `--file`. Use text for API request and response pairs, benchmark tables, and terminal output that reads better than a picture.
 
-`check` rejects a missing or empty file, a hash mismatch, a truncated image or video, a candidate mismatch, and a visual change with no before or after artifact. Run it before publishing and again after any recapture. Stale evidence is a failure, not a warning.
+`check` rejects a missing or empty file, a hash mismatch, a structurally invalid image or video, a candidate mismatch, and a visual change with no before or after artifact. It does not prove the artifact came from the recorded commit; confirm the base is an ancestor of the candidate with `git merge-base --is-ancestor <base> <candidate>` when provenance matters. Run `check` before publishing and again after any recapture. Stale evidence is a failure, not a warning.
 
 ## 5. Protect privacy
 
