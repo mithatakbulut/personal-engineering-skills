@@ -157,6 +157,35 @@ function assertPolicy(pluginRoot) {
     assert.match(text, /not authority/);
   }
   assert.match(readFileSync(join(pluginRoot, "skills/pes-mode/SKILL.md"), "utf8"), /behavioral instruction, not a native sandbox/);
+  const fixMerge = readFileSync(join(pluginRoot, "skills/fix-merge-conflicts/SKILL.md"), "utf8");
+  for (const required of [
+    /merge-base/,
+    /During a rebase, `ours` is the upstream branch and `theirs` is your branch's commit/,
+    /Preserve both sides' intended behavior whenever compatible/,
+    /Never take `ours` or `theirs` wholesale, and never choose a side because it compiles/,
+    /lockfiles and generated artifacts/,
+    /canonical generator or package-manager command/,
+    /direct blast radius Git did not mark: callers, interfaces, types, schemas, configuration keys, migrations, and tests/,
+    /git ls-files -u/,
+    /git diff --check/,
+    /git diff --cached --check/,
+    /Prove the affected behavior from both branches/,
+    /RESOLVED_VERIFIED/,
+    /RESOLVED_UNVERIFIED/,
+    /`BLOCKED`/,
+    /Do not push, force-push, merge, or run destructive Git commands without explicit authorization/,
+  ]) {
+    assert.match(fixMerge, required, String(required));
+  }
+  assert.match(fixMerge, /\*\*Simple:\*\*/);
+  assert.match(fixMerge, /\*\*Complex:\*\*/);
+  assert.match(fixMerge, /\*\*Ambiguous:\*\*/);
+
+  const babysit = readFileSync(join(pluginRoot, "skills/babysit-pr/SKILL.md"), "utf8");
+  assert.match(babysit, /load `\.\.\/fix-merge-conflicts\/SKILL\.md`/);
+  const babysitPlaybook = readFileSync(join(pluginRoot, "skills/pes-mode/playbooks/babysit.md"), "utf8");
+  assert.match(babysitPlaybook, /fix-merge-conflicts\/SKILL\.md/);
+  assert.match(readFileSync(join(pluginRoot, "skills/pes-mode/SKILL.md"), "utf8"), /Merge or rebase conflicts → \*\*fix-merge-conflicts\*\*/);
 }
 
 function assertHookPolicy(hook) {
@@ -264,6 +293,7 @@ test("P1 Sync: full regeneration preserves policy overlays, attribution, and sta
       ["skills/automate-me/SKILL.md", /sequentially \(`max_active_workers: 1`/],
     ]) assert.match(read(path), expected, path);
     assert.match(read("skills/pes-mode/SKILL.md"), /Publish it with the \*\*PR visual evidence\*\* skill/);
+    assert.ok(PRESERVED_FILES.includes("plugins/pes/skills/fix-merge-conflicts/SKILL.md"));
     for (const rel of PRESERVED_FILES.filter((path) => path.startsWith("plugins/pes/"))) {
       assert.equal(read(rel.slice("plugins/pes/".length)), readFileSync(join(ROOT, rel), "utf8"), rel);
     }
