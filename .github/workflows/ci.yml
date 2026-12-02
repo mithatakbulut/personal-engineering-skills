@@ -31,6 +31,8 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Distribution validation (licenses, attribution, manifests, links)
         run: node tools/validate-pes.mjs
+      - name: Live progress tests
+        run: node --test plugins/pes/skills/pes-mode/scripts/live-progress/progress.test.mjs
       - name: Hardening regression tests
         run: node --test tools/test-hardening.mjs
       - name: PR visual evidence regression tests

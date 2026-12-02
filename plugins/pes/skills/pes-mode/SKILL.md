@@ -113,6 +113,14 @@ End every reply that ran a playbook with a dispatch ledger: one line per delegat
 
 Write short declarative sentences with no long dash and no colon as a connector. Lead with what changes for the user. Give each claim its evidence or a label (measured, inferred, or guess). Never hand the human a check you could run.
 
+## Live progress
+
+During planned implementation, keep the native task list as the authoritative plan, or the existing .audit checklist when no native task tool exists. Include all applicable verification and review gates in the plan. Supply at least one explicit final gate to the helper, even when verification is also a task. Mark a task completed only after its applicable verification passes and retain a concrete evidence reference. Add discovered tasks and reopen tasks when evidence is invalidated. Keep implemented but unverified work open.
+
+At significant task completion, phase changes, blockers, scope changes, and entry to final verification, publish a concise intermediate assistant message headed PES Progress. At each opportunity when about 2–3 minutes have elapsed, report a meaningful change. Do not interrupt a tool call or end the turn to report. Never promise wall-clock updates while reasoning or a tool call blocks, or visibility when the host hides intermediate messages. Use native task UI alongside the message where available.
+
+For each update, use the zero-dependency helper at scripts/live-progress/progress.mjs. Project the current authoritative plan and recorded evidence into its JSON input; this is a transient input, not a second plan. The helper rejects unsupported completed tasks, calculates the percentage, formats the message, and decides whether it should be emitted. Follow scripts/live-progress/README.md for the input, fallback checklist and publication cursor. Emit its message as assistant text when emit is true; only then retain its cursor as the last published cursor. Preserve the authoritative plan, evidence and publication cursor in the normal resume note or audit trail at compaction, interruption and handoff. On recovery, reconstruct from that source before reporting. Never infer progress or an ETA. If the source or evidence is unavailable, say progress is unknown and recover it rather than inventing a percentage.
+
 ## Playbooks
 
 Match the task to a playbook and open its steps at `playbooks/<title>.md` from this file (`skills/pes-mode/playbooks/<title>.md`), with the title in kebab case. Copy its steps into the todolist tool first. Keep the todolist in the session's task tool when it has one, such as `update_plan` on Codex. Without one, keep it as an uncommitted Markdown checklist at `.audit/<task-slug>.todo.md` in the work dir, beside the decision trail, so sessions that share a checkout never write one file. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
