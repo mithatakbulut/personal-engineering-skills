@@ -296,12 +296,14 @@ No P0 or P1 finding remains open.
 
 ## 9. Global installation
 
-The active global PES installation was not modified. Every test and every
-integration run used a temporary `HOME`, `T3CODE_HOME`, `XDG_CONFIG_HOME`,
-`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or `KIRO_HOME`. `tools/backup.mjs` and the
-installer only read the real settings file to discover homes when no overrides
-are given, and no command in this pass ran without overrides against a real
-home.
+The active global PES installation was not modified by any command in this
+pass. Every test and every integration run used a temporary `HOME`,
+`T3CODE_HOME`, `XDG_CONFIG_HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or
+`KIRO_HOME`. `tools/backup.mjs` and the installer only read the real settings
+file to discover homes when no overrides are given, and no command in this pass
+ran without overrides against a real home. (`~/.config/pes/models.md` and its
+`.previous` copy carry a later timestamp from the session that shipped the
+side-chat save helper in PR #3, not from this work.)
 
 ---
 
