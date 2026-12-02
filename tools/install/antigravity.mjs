@@ -27,7 +27,8 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { check, pluginIntact, readJson, tempBeside } from "./common.mjs";
+import { check, readJson, tempBeside } from "./common.mjs";
+import { withLock } from "./lock.mjs";
 import { INSTALL_RECORD } from "../plugin.mjs";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
@@ -35,16 +36,17 @@ const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 // The lock lives beside the plugin directory. A second installer waits for it,
 // then re-reads the state, so a concurrent run converges instead of racing.
 const LOCK_NAME = ".pes-antigravity.lock";
-const LOCK_STALE_MS = 10 * 60 * 1000;
-const LOCK_WAIT_MS = 100;
-const LOCK_TRIES = 50;
 // A bounded retry: re-read the tree and preserve whatever landed after us.
 const ATTEMPTS = 3;
 
-const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+// Development dependencies are never part of an installation, even when the
+// installer runs from a maintainer checkout that has them.
+const EXCLUDED = new Set(["node_modules", ".git", ".DS_Store"]);
+const include = (source) => !EXCLUDED.has(source.split(/[/\\]/).pop());
 
 function* walkFiles(dir, prefix = "") {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (EXCLUDED.has(entry.name)) continue;
     if (entry.isDirectory()) yield* walkFiles(join(dir, entry.name), join(prefix, entry.name));
     else yield join(prefix, entry.name);
   }
@@ -56,12 +58,12 @@ function* walkTree(dir, prefix = "") {
     const rel = join(prefix, entry.name);
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      yield { rel, kind: "dir" };
+      yield { rel, kind: "dir", mode: lstatSync(full).mode & 0o777 };
       yield* walkTree(full, rel);
     } else if (entry.isSymbolicLink()) {
       yield { rel, kind: "symlink", target: readlinkSync(full) };
     } else if (entry.isFile()) {
-      yield { rel, kind: "file", hash: sha256(readFileSync(full)) };
+      yield { rel, kind: "file", hash: sha256(readFileSync(full)), mode: lstatSync(full).mode & 0o777 };
     } else {
       yield { rel, kind: "other" };
     }
@@ -76,12 +78,12 @@ function snapshot(path) {
   const entries = [];
   let files = new Set();
   if (stat.isDirectory()) {
-    entries.push({ rel: ".", kind: "dir" }, ...walkTree(path));
+    entries.push({ rel: ".", kind: "dir", mode: stat.mode & 0o777 }, ...walkTree(path));
     files = new Set(entries.filter((entry) => entry.kind === "file" || entry.kind === "symlink").map((entry) => entry.rel));
   } else if (stat.isSymbolicLink()) {
     entries.push({ rel: ".", kind: "symlink", target: readlinkSync(path) });
   } else if (stat.isFile()) {
-    entries.push({ rel: ".", kind: "file", hash: sha256(readFileSync(path)) });
+    entries.push({ rel: ".", kind: "file", hash: sha256(readFileSync(path)), mode: stat.mode & 0o777 });
   } else {
     entries.push({ rel: ".", kind: "other" });
   }
@@ -89,52 +91,18 @@ function snapshot(path) {
   return { fingerprint, files };
 }
 
-function staleInfo(lock) {
-  let holder = "another process";
-  let at;
-  try {
-    const info = JSON.parse(readFileSync(lock, "utf8"));
-    if (info.pid) holder = `pid ${info.pid}`;
-    at = Date.parse(info.at);
-  } catch {
-    // Written by an older installer, or truncated by a crash.
-  }
-  if (!Number.isFinite(at)) at = statSync(lock, { throwIfNoEntry: false })?.mtimeMs;
-  return { stale: !Number.isFinite(at) || Date.now() - at > LOCK_STALE_MS, holder };
-}
-
-function withLock(dir, fn) {
-  const lock = join(dir, LOCK_NAME);
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const fd = openSync(lock, "wx", 0o600);
-      writeFileSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
-      closeSync(fd);
-      break;
-    } catch (err) {
-      if (err?.code !== "EEXIST") throw err;
-      const info = staleInfo(lock);
-      if (info.stale) {
-        rmSync(lock, { force: true });
-        continue;
-      }
-      if (attempt >= LOCK_TRIES) throw new Error(`${lock} is held by ${info.holder}, so another PES install is running; rerun when it finishes`);
-      sleep(LOCK_WAIT_MS);
-    }
-  }
-  try {
-    return fn();
-  } finally {
-    rmSync(lock, { force: true });
-  }
-}
+// Modes are meaningless on Windows, where chmod only toggles the read-only bit.
+const MODES = process.platform !== "win32";
+const modeOf = (path) => statSync(path).mode & 0o777;
 
 function writeAntigravityRecord(fresh, version) {
   const hashes = {};
+  const modes = {};
   for (const rel of walkFiles(fresh)) {
     hashes[rel] = sha256(readFileSync(join(fresh, rel)));
+    if (MODES) modes[rel] = modeOf(join(fresh, rel));
   }
-  const record = { installer: "pes", version, files: Object.keys(hashes), hashes };
+  const record = { installer: "pes", version, files: Object.keys(hashes), hashes, ...(MODES ? { modes } : {}) };
   writeFileSync(join(fresh, INSTALL_RECORD), JSON.stringify(record, null, 2) + "\n", { flag: "wx" });
 }
 
@@ -156,7 +124,8 @@ function readRecord(path) {
     Array.isArray(record.files) &&
     record.hashes !== null &&
     typeof record.hashes === "object" &&
-    record.files.every((rel) => typeof rel === "string" && typeof record.hashes[rel] === "string");
+    record.files.every((rel) => typeof rel === "string" && typeof record.hashes[rel] === "string") &&
+    (record.modes === undefined || (record.modes !== null && typeof record.modes === "object"));
   if (!valid) throw new Error(`${file} is not a valid PES install record, so the installer left ${path} as it was`);
   return record;
 }
@@ -241,36 +210,57 @@ export const hooksFile = (platform) =>
   JSON.stringify({ "pes": { SessionStart: [{ type: "command", command: hookCommand(platform) }] } }, null, 2) + "\n";
 
 // The session-start hook's scripts and what they read. A copy routes as
-// released only while each matches the plugin this run installs, and its
-// hooks.json is the one this run writes.
-const HOOK_FILES = ["hooks/session-start.sh", "hooks/session-start.ps1", "hooks/session-start-context.md", "skills/pes-setup/scripts/read-sheet.sh"];
-const intact = (path, { pluginRoot, skills, platform }) =>
-  pluginIntact(path, ANTIGRAVITY_MANIFEST, skills) &&
-  HOOK_FILES.every((file) => existsSync(join(path, file)) && readFileSync(join(path, file)).equals(readFileSync(join(pluginRoot, file)))) &&
+// released only while every file the release ships matches, at the same mode,
+// and its hooks.json is the one this run writes. A manifest check alone would
+// miss a changed skill file or a same-version release that added or dropped one.
+const GENERATED = new Set(["hooks.json", INSTALL_RECORD]);
+const sameFile = (a, b) => readFileSync(a).equals(readFileSync(b)) && (!MODES || modeOf(a) === modeOf(b));
+const expectedFiles = (pluginRoot) => [...walkFiles(pluginRoot)].filter((rel) => !GENERATED.has(rel));
+
+const intact = (path, { pluginRoot, platform }) =>
+  existsSync(join(path, ANTIGRAVITY_MANIFEST)) &&
+  expectedFiles(pluginRoot).every((file) => {
+    const full = join(path, file);
+    return lstatSync(full, { throwIfNoEntry: false })?.isFile() && sameFile(join(pluginRoot, file), full);
+  }) &&
   existsSync(join(path, "hooks.json")) &&
   readFileSync(join(path, "hooks.json"), "utf8") === hooksFile(platform);
 
-// Every file the record owns, and whether its bytes are still what the
-// installer wrote. A doctor that only checked the manifest and the hook files
-// would report an installation healthy after another skill file was corrupted.
-const damagedFiles = (path, record) =>
+// Every expected release file that is missing, changed, or has the wrong mode,
+// plus a file the record still owns that the release has dropped. The latter is
+// PES output (the record proves it), so a repair removes it instead of leaving
+// a stale runtime file behind.
+const releaseDrift = (path, record, pluginRoot) => {
+  const expected = new Set(expectedFiles(pluginRoot));
+  const drift = [...expected].filter((rel) => {
+    const full = join(path, rel);
+    return !lstatSync(full, { throwIfNoEntry: false })?.isFile() || !sameFile(join(pluginRoot, rel), full);
+  });
+  if (record) {
+    for (const rel of record.files) {
+      if (GENERATED.has(rel) || expected.has(rel)) continue;
+      if (lstatSync(join(path, rel), { throwIfNoEntry: false })) drift.push(rel);
+    }
+  }
+  return drift;
+};
+
+const recordDamage = (path, record) =>
   record.files.filter((rel) => {
     const full = join(path, rel);
     const stat = lstatSync(full, { throwIfNoEntry: false });
-    return !stat?.isFile() || sha256(readFileSync(full)) !== record.hashes[rel];
+    if (!stat?.isFile() || sha256(readFileSync(full)) !== record.hashes[rel]) return true;
+    return MODES && record.modes?.[rel] !== undefined && modeOf(full) !== record.modes[rel];
   });
+
+// A doctor that only checked the manifest and the hook files would report an
+// installation healthy after another skill file was corrupted.
+const damagedFiles = (path, record, pluginRoot) => [...new Set([...releaseDrift(path, record, pluginRoot), ...recordDamage(path, record)])];
 
 // A legacy install has no record. Compare the copy against the release it
 // claims to be, rather than trusting the manifest and the hook files alone.
 // `hooks.json` is generated per platform, so it is compared by `intact`.
-const legacyDamage = (path, pluginRoot) =>
-  [...walkFiles(pluginRoot)]
-    .filter((rel) => rel !== "hooks.json" && rel !== INSTALL_RECORD)
-    .filter((rel) => {
-      const full = join(path, rel);
-      const stat = lstatSync(full, { throwIfNoEntry: false });
-      return !stat?.isFile() || !readFileSync(full).equals(readFileSync(join(pluginRoot, rel)));
-    });
+const legacyDamage = (path, pluginRoot) => releaseDrift(path, undefined, pluginRoot);
 
 // config.json wins over the manifest wherever it has an entry, and the
 // manifest ships the plugin on.
@@ -289,14 +279,13 @@ function installLocked(path, { pluginRoot, version, skills, platform }) {
     const installedFiles = new Set(inspected.files);
     installedFiles.delete(INSTALL_RECORD);
     const changes = localChanges(path, installedFiles, record, pluginRoot, platform);
-    const managedChanged = changes.some(({ added }) => !added) || record?.files.some((rel) => !installedFiles.has(rel));
-    if (before === version && !managedChanged && intact(path, { pluginRoot, skills, platform })) return [];
+    if (before === version && releaseDrift(path, record, pluginRoot).length === 0 && intact(path, { pluginRoot, platform })) return [];
 
     const fresh = tempBeside(path);
     let old;
     let preserved = [];
     try {
-      cpSync(pluginRoot, fresh, { recursive: true });
+      cpSync(pluginRoot, fresh, { recursive: true, filter: include });
       writeFileSync(join(fresh, "hooks.json"), hooksFile(platform));
       writeAntigravityRecord(fresh, version);
       preserved = preserveLocalChanges(path, fresh, changes);
@@ -338,7 +327,7 @@ export function installAntigravity(home, { pluginRoot, version, skills, platform
   // T3 creates the profile private, and keeps it so when it starts the instance.
   mkdirSync(home.dir, { recursive: true, mode: 0o700 });
   mkdirSync(dirname(path), { recursive: true });
-  return withLock(dirname(path), () => installLocked(path, { pluginRoot, version, skills, platform }));
+  return withLock(dirname(path), LOCK_NAME, () => installLocked(path, { pluginRoot, version, skills, platform }));
 }
 
 export function doctorAntigravity(home, { pluginRoot, version, skills, hint, platform = process.platform }) {
@@ -346,7 +335,7 @@ export function doctorAntigravity(home, { pluginRoot, version, skills, hint, pla
   const record = readRecord(path);
   const installed = record?.version ?? installedVersion(path);
   const whole = intact(path, { pluginRoot, skills, platform });
-  const damaged = record ? damagedFiles(path, record) : existsSync(path) ? legacyDamage(path, pluginRoot) : [];
+  const damaged = existsSync(path) ? (record ? damagedFiles(path, record, pluginRoot) : legacyDamage(path, pluginRoot)) : [];
   const on = enabled(home);
   const few = damaged.slice(0, 5).join(", ") + (damaged.length > 5 ? ` and ${damaged.length - 5} more` : "");
   return [
@@ -357,10 +346,10 @@ export function doctorAntigravity(home, { pluginRoot, version, skills, hint, pla
         ? "not installed"
         : installed !== version
           ? `${installed}, expected ${version}`
-          : !whole
-            ? `${installed}, but its files at ${path} are missing or changed`
-            : damaged.length
-              ? `${installed}, but ${damaged.length} managed file${damaged.length === 1 ? " is" : "s are"} missing or changed: ${few}`
+          : damaged.length
+            ? `${installed}, but ${damaged.length} managed file${damaged.length === 1 ? " is" : "s are"} missing or changed: ${few}`
+            : !whole
+              ? `${installed}, but its files at ${path} are missing or changed`
               : installed,
       hint,
     ),

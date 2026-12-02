@@ -1,36 +1,39 @@
-# Personal Engineering Skills
+# Personal Engineering Skills (PES) documentation
 
-**Planning and local-agent handoff · 2026-12-02 · Draft v0.1**
+**Active documentation index · version `0.1.0` · 2026-12-02**
 
-A personal, globally installed, Git-versioned engineering skill distribution for T3 Code. Build on existing engineering playbooks and native delegation rather than creating another agent platform. The target is reliable issue-to-PR delivery with minimal maintenance, not maximum automation for its own sake.
+Start with the repository [README](../README.md). This index keeps current
+documents separate from historical reports; an archived document describes the
+state at its own date and is not an instruction for today.
 
-## Start here
+## Current
 
 | Document | Purpose |
 |---|---|
-| [plan.md](plan.md) | Implementation phases, dependencies, scope, exit criteria |
-| [upstream-research.md](upstream-research.md) | Pstack, its T3 ports, tstack, T3 native capability reuse and selection procedure |
-| [architecture.md](architecture.md) | Global vs. project-local layout, installation, updates, authority boundaries |
-| [agent-profiles.md](agent-profiles.md) | Model/effort routing, capabilities, serial execution, handoff and fallback rules |
-| [issue-to-pr.md](issue-to-pr.md) | Practical workflow, review, evidence, PR lifecycle |
-| [custom-skills.md](custom-skills.md) | Proposed additions, priorities and explicit build/no-build tests |
-| [benchmark.md](benchmark.md) | Authentication App pilot and ongoing skill evaluations |
-| [agent-handoff.md](agent-handoff.md) | Ready-to-use local coding-agent brief and implementation checkpoints |
+| [usage-guide.md](usage-guide.md) | Installation, invocation, model setup, PR delivery, rollback |
+| [capability-matrix.md](capability-matrix.md) | What is installed, activated, and verified per host |
+| [architecture.md](architecture.md) | Layout, ownership boundaries, installer design |
+| [agent-profiles.md](agent-profiles.md) | Roles, models, serial execution, delegation rules |
+| [issue-to-pr.md](issue-to-pr.md) | Issue-to-PR workflow and evidence |
+| [custom-skills.md](custom-skills.md) | Local skill extension rules |
+| [field-evaluation.md](field-evaluation.md) | Controlled field evaluation after MVP |
+| [benchmark.md](benchmark.md) | Authentication benchmark plan (not run in this pass) |
+| [upstream-research.md](upstream-research.md) | Upstream provenance and selection |
+| [mvp-validation-report.md](mvp-validation-report.md) | Current candidate scope, findings, and verification evidence |
+| [../config/policy.md](../config/policy.md) | Serial, no-fallback, no-merge policy overlay |
 
-Read this README, plan and upstream research first. The remaining documents are design constraints, not claims that the software already exists. Local implementation must verify the installed T3 version, skill loading and provider options before committing to a particular port or config format.
+## Archived (historical, not active instructions)
 
-## Decisions already made
+| Document | Date | What it records |
+|---|---|---|
+| [archive/plan-2026-12-02.md](archive/plan-2026-12-02.md) | 2026-12-02 | Original MVP phase plan |
+| [archive/phase0-decision-record-2026-12-02.md](archive/phase0-decision-record-2026-12-02.md) | 2026-12-02 | Phase 0 environment and provider findings |
+| [archive/phase1-validation-report-2026-12-02.md](archive/phase1-validation-report-2026-12-02.md) | 2026-12-02 | Phase 1 validation snapshot |
+| [archive/global-installation-report-2026-12-02.md](archive/global-installation-report-2026-12-02.md) | 2026-12-02 | Pre-MVP global installation report |
+| [archive/pes-rebranding-plan-2026-12-02.md](archive/pes-rebranding-plan-2026-12-02.md) | 2026-12-02 | Rebranding plan |
+| [archive/pes-rebranding-validation-report-2026-12-02.md](archive/pes-rebranding-validation-report-2026-12-02.md) | 2026-12-02 | Rebranding validation snapshot |
+| [archive/hardening-validation-report-2026-12-02.md](archive/hardening-validation-report-2026-12-02.md) | 2026-12-02 | Earlier hardening report (superseded) |
 
-- Personal tool first; one Git repository (working name `engineering-skills`). Global installation across projects and Macs.
-- Native T3 Code orchestration, sessions and UI; existing provider harnesses; no new daemon, backend, desktop UI, state machine, database or scheduler in MVP.
-- Select one pstack port as the primary methodology; borrow only complementary tstack skills. No simultaneous competing master workflows.
-- Keep upstream code and local extensions distinguishable. Use pinned revisions and preserve license notices. Do not download and execute unreviewed installers.
-- Roles, models and effort configurable; one active worker at a time in benchmark and default issue workflow. No silent fallback.
-- Explicit command starts an issue-to-PR run. Default stops at a ready PR, not merge. Repository-native checks and project-local behavior tests are preferred to custom infrastructure.
-- Measure quality, false deliveries, blocked work, costs, elapsed time and actual interventions. Expand only after observed problems.
-
-## First local action
-
-Create a clean repository, copy these files under `docs/`, inspect upstream sources at pinned commits and run Phase 0 only. See `agent-handoff.md` for the exact brief. Do not install globally until a sandbox-project smoke test and a dry-run install succeed.
-
-The linked upstream materials were consulted on 2026-12-02; the available README/docs snapshots have different crawl dates. No live local T3 installation, actual provider catalog or execution trace was available during planning. All proposed interfaces must be validated locally.
+Archived files keep their original content, including their verified SHA and
+readiness claims, so the history stays auditable. Current readiness is only in
+the active validation report.

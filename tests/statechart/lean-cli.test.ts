@@ -7,12 +7,12 @@ import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { extractFacts } from "../lean/run.ts";
+import { extractFacts } from "../../plugins/pes/skills/statechart/scripts/lean/run.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const corpus = path.join(here, "lean-corpus");
-const entryTs = path.join(here, "../statechart.ts");
-const launcher = path.join(here, "../statechart");
+const entryTs = path.join(here, "../../plugins/pes/skills/statechart/scripts/statechart.ts");
+const launcher = path.join(here, "../../plugins/pes/skills/statechart/scripts/statechart");
 const read = (file: string) => fs.readFileSync(file, "utf8");
 
 function runCli(input: {

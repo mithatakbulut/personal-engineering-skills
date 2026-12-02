@@ -42,6 +42,7 @@ import { doctorClaude, installClaude } from "./install/claude.mjs";
 import { doctorCodex, installCodex } from "./install/codex.mjs";
 import { check, hasCli, HOME_REPO, installHint, npxOrigin, parseSource, readJson } from "./install/common.mjs";
 import { discoverHomes } from "./install/homes.mjs";
+import { withHomeLocksAsync } from "./install/lock.mjs";
 import { doctorKiro, installKiro } from "./install/kiro.mjs";
 import { doctorSheet, moveSheet, sheetPath } from "./install/sheet.mjs";
 import { FROZEN_HOOKS } from "./plugin.mjs";
@@ -138,7 +139,9 @@ async function run(argv, env, home) {
       continue;
     }
     try {
-      if (command !== "doctor") row.steps = await harness.install(target, context);
+      if (command !== "doctor") {
+        row.steps = await withHomeLocksAsync([target], () => harness.install(target, context));
+      }
       row.checks.push(...(await harness.doctor(target, context)));
     } catch (err) {
       row.checks.push(check(command === "doctor" ? "doctor" : "install", false, err.message, hint));
