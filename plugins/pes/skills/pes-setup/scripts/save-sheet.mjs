@@ -14,33 +14,81 @@ let sheet = resolve(sheetArg);
 try { if (lstatSync(sheet).isSymbolicLink()) sheet = realpathSync(sheet); } catch (e) { if (e.code !== 'ENOENT') throw e; }
 mkdirSync(dirname(sheet), { recursive: true });
 const lock = `${sheet}.lock`;
+const recovery = `${lock}.recovery`;
 const LOCK_STALE_MS = 10 * 60 * 1000;
+const lockToken = randomUUID();
 let locked = false;
 let temp;
 
 // The lock is a directory holding its owner, so a second save can tell a live
-// owner from a crash. A stale lock is moved aside rather than deleted in place:
-// two recoveries race on the rename, and only one wins.
+// owner from a crash. Recovery is claimed through a separate file, so two
+// recoveries cannot move a lock that the other one has just acquired.
 const alive = (pid) => {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 };
+const owner = () => {
+  try { return JSON.parse(readFileSync(`${lock}/owner.json`, 'utf8')); } catch { return undefined; }
+};
+const stale = () => {
+  const info = owner();
+  if (info) {
+    const at = Date.parse(info.at ?? '');
+    return !Number.isFinite(at) || Date.now() - at > LOCK_STALE_MS || !alive(info.pid);
+  }
+  // A lock can exist without owner metadata between mkdir and the owner write.
+  // Only its age shows that the writer died.
+  try { return Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS; } catch { return false; }
+};
+function takeRecovery() {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      writeFileSync(recovery, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: 'wx', mode: 0o600 });
+      return true;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      let info;
+      try { info = JSON.parse(readFileSync(recovery, 'utf8')); } catch { info = undefined; }
+      const at = Date.parse(info?.at ?? '');
+      const old = info && Number.isFinite(at)
+        ? Date.now() - at > LOCK_STALE_MS || !alive(info.pid)
+        : (() => { try { return Date.now() - statSync(recovery).mtimeMs > LOCK_STALE_MS; } catch { return false; } })();
+      if (!old) return false;
+      try { unlinkSync(recovery); } catch {}
+    }
+  }
+  return false;
+}
 function takeLock() {
   try {
     mkdirSync(lock);
   } catch (e) {
     if (e.code !== 'EEXIST') throw e;
-    let info;
-    try { info = JSON.parse(readFileSync(`${lock}/owner.json`, 'utf8')); } catch { info = undefined; }
-    const at = Date.parse(info?.at ?? '');
-    const stale = !Number.isFinite(at) || Date.now() - at > LOCK_STALE_MS || !alive(info?.pid);
-    if (!stale) throw new Error(`another save is running (pid ${info?.pid ?? 'unknown'}); rerun when it finishes`);
-    const aside = `${lock}.stale-${process.pid}-${Date.now()}`;
-    try { renameSync(lock, aside); } catch (moveError) { throw new Error(`could not recover the stale lock ${lock}: ${moveError.message}`); }
-    try { mkdirSync(lock); } catch (race) { rmSync(aside, { recursive: true, force: true }); throw new Error(`another save recovered ${lock} first; rerun`); }
-    rmSync(aside, { recursive: true, force: true });
+    if (!stale()) throw new Error(`another save is running (pid ${owner()?.pid ?? 'unknown'}); rerun when it finishes`);
+    if (!takeRecovery()) throw new Error(`another save is recovering ${lock}; rerun`);
+    let aside;
+    try {
+      if (!stale()) throw new Error(`another save is running (pid ${owner()?.pid ?? 'unknown'}); rerun when it finishes`);
+      aside = `${lock}.stale-${process.pid}-${Date.now()}`;
+      try { renameSync(lock, aside); } catch (moveError) {
+        if (moveError.code !== 'ENOENT') throw new Error(`could not recover the stale lock ${lock}: ${moveError.message}`);
+        aside = undefined;
+      }
+      try { mkdirSync(lock); } catch (race) {
+        if (aside) rmSync(aside, { recursive: true, force: true });
+        throw new Error(`another save recovered ${lock} first; rerun`);
+      }
+      if (aside) rmSync(aside, { recursive: true, force: true });
+    } finally {
+      rmSync(recovery, { force: true });
+    }
   }
-  writeFileSync(`${lock}/owner.json`, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { mode: 0o600 });
+  try {
+    writeFileSync(`${lock}/owner.json`, JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: lockToken }), { mode: 0o600 });
+  } catch (e) {
+    rmSync(lock, { recursive: true, force: true });
+    throw e;
+  }
 }
 try {
   takeLock(); locked = true;
@@ -70,5 +118,5 @@ try {
   process.exitCode = 1;
 } finally {
   if (temp) { try { unlinkSync(temp); } catch {} }
-  if (locked) rmSync(lock, { recursive: true, force: true });
+  if (locked && owner()?.token === lockToken) rmSync(lock, { recursive: true, force: true });
 }

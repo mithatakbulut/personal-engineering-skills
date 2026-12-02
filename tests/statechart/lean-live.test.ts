@@ -217,7 +217,7 @@ test(
       fs.writeFileSync(path.join(baseDir, "BaseLib.lean"), "theorem baseBad : 1 = 2 := by sorry\n");
       fs.writeFileSync(
         path.join(extDir, "lakefile.lean"),
-        'import Lake\nopen Lake DSL\npackage extPkg where\nrequire basePkg from "../../plugins/pes/skills/statechart/scripts/base-pkg"\n@[default_target]\nlean_lib ExtLib\n',
+        'import Lake\nopen Lake DSL\npackage extPkg where\nrequire basePkg from "../base-pkg"\n@[default_target]\nlean_lib ExtLib\n',
       );
       fs.writeFileSync(path.join(extDir, "lean-toolchain"), "leanprover/lean4:v4.34.1\n");
       const extFile = path.join(extDir, "ExtLib.lean");
