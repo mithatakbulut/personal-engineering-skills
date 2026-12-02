@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseFacts } from "../lean/frontends/facts.ts";
-import { type Decl, type Facts, FORMAT_VERSION, type Outside, SUPPORTED_LEAN } from "../lean/ir.ts";
-import { budgetLemmas } from "../lean/passes/budget.ts";
-import { checkAxioms } from "../lean/passes/check.ts";
-import { contract } from "../lean/passes/contract.ts";
-import { reduceLemmas } from "../lean/passes/reduce.ts";
-import { analyzeTrust } from "../lean/passes/trust.ts";
-import { compileLean } from "../lean/pipeline.ts";
-import { assertSupportedLean, miseLeanTool, parseLeanToolchain } from "../lean/toolchain.ts";
+import { parseFacts } from "../../plugins/pes/skills/statechart/scripts/lean/frontends/facts.ts";
+import { type Decl, type Facts, FORMAT_VERSION, type Outside, SUPPORTED_LEAN } from "../../plugins/pes/skills/statechart/scripts/lean/ir.ts";
+import { budgetLemmas } from "../../plugins/pes/skills/statechart/scripts/lean/passes/budget.ts";
+import { checkAxioms } from "../../plugins/pes/skills/statechart/scripts/lean/passes/check.ts";
+import { contract } from "../../plugins/pes/skills/statechart/scripts/lean/passes/contract.ts";
+import { reduceLemmas } from "../../plugins/pes/skills/statechart/scripts/lean/passes/reduce.ts";
+import { analyzeTrust } from "../../plugins/pes/skills/statechart/scripts/lean/passes/trust.ts";
+import { compileLean } from "../../plugins/pes/skills/statechart/scripts/lean/pipeline.ts";
+import { assertSupportedLean, miseLeanTool, parseLeanToolchain } from "../../plugins/pes/skills/statechart/scripts/lean/toolchain.ts";
 
 const makeDecl = (name: string, overrides: Partial<Decl> = {}): Decl => ({
   name,

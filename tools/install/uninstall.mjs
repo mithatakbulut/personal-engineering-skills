@@ -2,10 +2,11 @@
 // without touching user-created configuration, model preferences, custom skills, or credentials.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 
 import { check, hasCli, PLUGIN_ID, readJson } from "./common.mjs";
+import { hooksFile } from "./antigravity.mjs";
 import { INSTALL_RECORD } from "../plugin.mjs";
 import { sheetPath } from "./sheet.mjs";
 
@@ -18,6 +19,21 @@ function* walkFiles(dir, prefix = "") {
     if (entry.isDirectory()) yield* walkFiles(join(dir, entry.name), join(prefix, entry.name));
     else yield join(prefix, entry.name);
   }
+}
+
+const MODES = process.platform !== "win32";
+const HASH = /^[0-9a-f]{64}$/;
+
+// A record this tool can act on: PES's marker, a file list, and a hash for each
+// listed file. Anything else is not evidence of ownership.
+function validRecord(record) {
+  return (
+    record?.installer === "pes" &&
+    Array.isArray(record.files) &&
+    record.hashes !== null &&
+    typeof record.hashes === "object" &&
+    record.files.every((rel) => typeof rel === "string" && HASH.test(record.hashes[rel] ?? ""))
+  );
 }
 
 function isRealSubpath(root, rel) {
@@ -138,19 +154,57 @@ function uninstallKiro(target, steps, checks) {
   }
 
   if (!checks.some((c) => !c.ok && !c.warn)) {
-    const listed = new Set([...(record.files ?? []), INSTALL_RECORD]);
-    const extra = [...walkFiles(copy)].filter((f) => !listed.has(f));
-    if (extra.length) {
-      for (const rel of listed) {
-        if (isRealSubpath(copy, rel)) {
-          rmSync(join(copy, rel), { force: true });
-        }
+    // A record written before hashes were stored still lists the files the
+    // installer copied. Compare those bytes against the release instead of
+    // trusting the names alone.
+    if (record?.installer === "pes" && Array.isArray(record.files) && !record.hashes && pluginRoot && existsSync(pluginRoot)) {
+      const hashes = {};
+      for (const rel of record.files) {
+        const source = join(pluginRoot, rel);
+        if (lstatSync(source, { throwIfNoEntry: false })?.isFile()) hashes[rel] = sha256(readFileSync(source));
       }
-      steps.push(`removed PES-managed files in ${copy}`);
-      checks.push(check("uninstall", false, `preserved user-added files in ${copy}: ${extra.join(", ")}`, `inspect ${copy} manually`, true));
-    } else {
-      removeManagedFile(copy, steps, checks);
+      record = { ...record, hashes };
     }
+    if (!validRecord(record)) {
+      checks.push(check("uninstall", false, `${copy} is not PES-managed (invalid ${INSTALL_RECORD})`, `inspect ${copy} manually`, true));
+      return;
+    }
+    const listed = new Set(record.files);
+    const preserved = [];
+    const removable = [];
+    for (const rel of walkFiles(copy)) {
+      if (rel === INSTALL_RECORD) continue;
+      const full = join(copy, rel);
+      const stat = lstatSync(full, { throwIfNoEntry: false });
+      if (!stat?.isFile() || stat.isSymbolicLink()) {
+        preserved.push(rel);
+        continue;
+      }
+      const hash = sha256(readFileSync(full));
+      const modeChanged = MODES && record.modes?.[rel] !== undefined && (stat.mode & 0o777) !== record.modes[rel];
+      if (!listed.has(rel) || record.hashes[rel] !== hash || modeChanged) preserved.push(rel);
+      else removable.push(rel);
+    }
+    if (preserved.length === 0) {
+      removeManagedFile(copy, steps, checks);
+      return;
+    }
+    // Remove only the files whose bytes the record still proves. A user
+    // modification, addition, or link inside the copy stays in place.
+    for (const rel of removable) if (isRealSubpath(copy, rel)) rmSync(join(copy, rel), { force: true });
+    if (isRealSubpath(copy, INSTALL_RECORD)) rmSync(join(copy, INSTALL_RECORD), { force: true });
+    const dirs = [...new Set(removable.map((rel) => dirname(rel)))]
+      .filter((dir) => dir !== ".")
+      .sort((a, b) => b.split(sep).length - a.split(sep).length);
+    for (const dir of dirs) {
+      try {
+        rmdirSync(join(copy, dir));
+      } catch (err) {
+        if (err?.code !== "ENOTEMPTY" && err?.code !== "ENOENT") throw err;
+      }
+    }
+    steps.push(`removed ${removable.length} unmodified PES-managed file${removable.length === 1 ? "" : "s"} in ${copy}`);
+    checks.push(check("uninstall", false, `preserved user-added or modified files in ${copy}: ${preserved.join(", ")}`, `inspect ${copy} manually`, true));
   }
 }
 
@@ -174,7 +228,7 @@ function uninstallAntigravity(target, steps, checks, pluginRoot) {
     }
   }
 
-  if (record?.installer === "pes" && Array.isArray(record.files) && record.hashes) {
+  if (validRecord(record)) {
     const listed = new Set([...record.files, INSTALL_RECORD]);
     const preserved = [];
     for (const rel of walkFiles(p)) {
@@ -197,15 +251,23 @@ function uninstallAntigravity(target, steps, checks, pluginRoot) {
     return;
   }
 
-  // Legacy install without .pes-install.json: only remove files byte-identical to pluginRoot (never user-added or modified files).
+  // Legacy install without .pes-install.json: only remove files byte-identical
+  // to pluginRoot, or the exact hooks file this release generates, and never a
+  // symlink or a file that merely mentions "pes".
   if (pluginRoot && existsSync(pluginRoot)) {
     const preserved = [];
     const removable = [];
+    const expectedHooks = hooksFile(process.platform);
     for (const rel of walkFiles(p)) {
       const src = join(pluginRoot, rel);
       const dst = join(p, rel);
+      const stat = lstatSync(dst, { throwIfNoEntry: false });
+      if (!stat?.isFile() || stat.isSymbolicLink()) {
+        preserved.push(rel);
+        continue;
+      }
       const isSameAsSource = existsSync(src) && lstatSync(src).isFile() && readFileSync(dst).equals(readFileSync(src));
-      const isGeneratedHooks = rel === "hooks.json" && lstatSync(dst).isFile() && readFileSync(dst, "utf8").includes('"pes"');
+      const isGeneratedHooks = rel === "hooks.json" && readFileSync(dst, "utf8") === expectedHooks;
       if (isSameAsSource || isGeneratedHooks) removable.push(rel);
       else preserved.push(rel);
     }

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import fc from "fast-check";
-import type { Event, Goal, Script, Step } from "../lean/ir.ts";
-import { attribute } from "../lean/passes/attribute.ts";
-import { checkTree } from "../lean/passes/check.ts";
+import type { Event, Goal, Script, Step } from "../../plugins/pes/skills/statechart/scripts/lean/ir.ts";
+import { attribute } from "../../plugins/pes/skills/statechart/scripts/lean/passes/attribute.ts";
+import { checkTree } from "../../plugins/pes/skills/statechart/scripts/lean/passes/check.ts";
 
 const goal = (id: number, overrides: Partial<Goal> = {}): Goal => ({
   id,

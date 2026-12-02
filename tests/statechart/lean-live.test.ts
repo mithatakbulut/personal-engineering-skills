@@ -5,12 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { compileLean } from "../lean/pipeline.ts";
-import { extractFacts, extractFactsBatch } from "../lean/run.ts";
+import { compileLean } from "../../plugins/pes/skills/statechart/scripts/lean/pipeline.ts";
+import { extractFacts, extractFactsBatch } from "../../plugins/pes/skills/statechart/scripts/lean/run.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const corpus = path.join(here, "lean-corpus");
-const entryTs = path.join(here, "../statechart.ts");
+const entryTs = path.join(here, "../../plugins/pes/skills/statechart/scripts/statechart.ts");
 const read = (file: string) => fs.readFileSync(file, "utf8");
 const skipLive = !process.env.LEAN_SYSROOT;
 
@@ -217,7 +217,7 @@ test(
       fs.writeFileSync(path.join(baseDir, "BaseLib.lean"), "theorem baseBad : 1 = 2 := by sorry\n");
       fs.writeFileSync(
         path.join(extDir, "lakefile.lean"),
-        'import Lake\nopen Lake DSL\npackage extPkg where\nrequire basePkg from "../base-pkg"\n@[default_target]\nlean_lib ExtLib\n',
+        'import Lake\nopen Lake DSL\npackage extPkg where\nrequire basePkg from "../../plugins/pes/skills/statechart/scripts/base-pkg"\n@[default_target]\nlean_lib ExtLib\n',
       );
       fs.writeFileSync(path.join(extDir, "lean-toolchain"), "leanprover/lean4:v4.34.1\n");
       const extFile = path.join(extDir, "ExtLib.lean");

@@ -6,13 +6,17 @@
 // installer keeps a copy of the plugin at <home>/pes, links each skill
 // into it, and writes a hooks file that runs the copy's session-start hook.
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 
 import { check, readJson, sameNameSkill, tempBeside } from "./common.mjs";
+import { withLock } from "./lock.mjs";
 import { INSTALL_RECORD } from "../plugin.mjs";
 
 const SESSION_START_FILES = ["hooks/session-start.sh", "hooks/session-start-context.md", "skills/pes-setup/scripts/read-sheet.sh"];
+// Modes are meaningless on Windows, where chmod only toggles the read-only bit.
+const MODES = process.platform !== "win32";
+const modeOf = (path) => statSync(path).mode & 0o777;
 const copyPath = (home) => join(real(home.dir), "pes");
 const hooksPath = (home) => join(home.dir, "hooks", "pes.json");
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
@@ -101,8 +105,13 @@ function linkSkills(home, skills) {
 
 // readdirSync's `recursive` follows a symlinked directory, so this walk
 // recurses only into real ones.
+// Development dependencies are never part of an installation.
+const EXCLUDED = new Set(["node_modules", ".git", ".DS_Store"]);
+const include = (source) => !EXCLUDED.has(source.split(/[/\\]/).pop());
+
 function* files(dir, prefix = "") {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (EXCLUDED.has(entry.name)) continue;
     if (entry.isDirectory()) yield* files(join(dir, entry.name), join(prefix, entry.name));
     else yield join(prefix, entry.name);
   }
@@ -120,14 +129,21 @@ function extraFiles(path, record) {
 }
 
 const sameBytes = (a, b) => existsSync(a) && existsSync(b) && readFileSync(a).equals(readFileSync(b));
-// Every file the record owns must still hold the bytes the plugin ships, so a
-// corrupted skill file fails the doctor instead of passing because the
-// manifest and the hook happen to exist.
-const stale = (path, record, { version, skills, pluginRoot }) =>
-  record.version !== version ||
-  !record.files.every((file) => sameBytes(join(pluginRoot, file), join(path, file))) ||
-  ![...skills.keys()].every((name) => existsSync(join(path, "skills", name, "SKILL.md"))) ||
-  !SESSION_START_FILES.every((file) => sameBytes(join(pluginRoot, file), join(path, file)));
+const sameFile = (a, b) => sameBytes(a, b) && (!MODES || modeOf(a) === modeOf(b));
+// Every file the release ships must exist in the copy with the same bytes and
+// mode, and a file the record owns that the release dropped makes the copy
+// stale too. Comparing only the files that happen to exist would miss a
+// same-version release that added or removed one.
+const stale = (path, record, { version, skills, pluginRoot }) => {
+  const expected = [...files(pluginRoot)].filter((file) => file !== INSTALL_RECORD);
+  return (
+    record.version !== version ||
+    !expected.every((file) => sameFile(join(pluginRoot, file), join(path, file))) ||
+    record.files.some((file) => !expected.includes(file)) ||
+    ![...skills.keys()].every((name) => existsSync(join(path, "skills", name, "SKILL.md"))) ||
+    !SESSION_START_FILES.every((file) => sameFile(join(pluginRoot, file), join(path, file)))
+  );
+};
 
 function copyState(path, context) {
   if (!lstatSync(path, { throwIfNoEntry: false })) return { kind: "missing" };
@@ -142,7 +158,14 @@ const theirs = (state) => state.kind === "foreign" || state.kind === "extra";
 
 function writeRecord(fresh, version, hooks, old) {
   const found = hooksState(hooks.path, old, hooks.text);
-  const record = { installer: "pes", version, files: [...files(fresh)], hooks: [sha256(hooks.text), ...(found.kind === "stale" ? [found.hash] : [])] };
+  const modes = {};
+  const hashes = {};
+  for (const file of files(fresh)) {
+    const full = join(fresh, file);
+    hashes[file] = sha256(readFileSync(full));
+    if (MODES) modes[file] = modeOf(full);
+  }
+  const record = { installer: "pes", version, files: Object.keys(hashes), hashes, ...(MODES ? { modes } : {}), hooks: [sha256(hooks.text), ...(found.kind === "stale" ? [found.hash] : [])] };
   writeFileSync(join(fresh, INSTALL_RECORD), JSON.stringify(record, null, 2) + "\n", { flag: "wx" });
 }
 
@@ -172,7 +195,7 @@ function replaceCopy(path, state, hooks, context) {
   let old;
   try {
     // cpSync copies a linked root as the link, so the record would land in the source.
-    cpSync(realpathSync(context.pluginRoot), fresh, { recursive: true });
+    cpSync(realpathSync(context.pluginRoot), fresh, { recursive: true, filter: include });
     writeRecord(fresh, context.version, hooks, state.record);
     old = lstatSync(path, { throwIfNoEntry: false }) ? tempBeside(path) : undefined;
     if (old) renameSync(path, old);
@@ -223,14 +246,16 @@ function writeHooks(path, record, text) {
 export function installKiro(home, context) {
   // Kiro creates its home private.
   mkdirSync(home.dir, { recursive: true, mode: 0o700 });
-  const path = copyPath(home);
-  const state = copyState(path, context);
-  // The links and the hooks file point into the copy, so neither goes in
-  // while its path holds anything the installer did not put there.
-  if (theirs(state)) return [];
-  const hooks = { path: hooksPath(home), text: hooksFile(path) };
-  // state.record was read before the swap, so it still names the text an earlier release wrote.
-  return [...replaceCopy(path, state, hooks, context), ...linkSkills(home, context.skills), ...writeHooks(hooks.path, state.record, hooks.text)];
+  return withLock(home.dir, ".pes-kiro.lock", () => {
+    const path = copyPath(home);
+    const state = copyState(path, context);
+    // The links and the hooks file point into the copy, so neither goes in
+    // while its path holds anything the installer did not put there.
+    if (theirs(state)) return [];
+    const hooks = { path: hooksPath(home), text: hooksFile(path) };
+    // state.record was read before the swap, so it still names the text an earlier release wrote.
+    return [...replaceCopy(path, state, hooks, context), ...linkSkills(home, context.skills), ...writeHooks(hooks.path, state.record, hooks.text)];
+  });
 }
 
 const INSTALLED = {

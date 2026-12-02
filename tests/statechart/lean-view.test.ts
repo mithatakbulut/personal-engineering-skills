@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspect } from "node:util";
-import { checkLeanView } from "../lean/frontends/view.ts";
+import { checkLeanView } from "../../plugins/pes/skills/statechart/scripts/lean/frontends/view.ts";
 import {
   clipLine,
   type Decl,
@@ -11,8 +11,8 @@ import {
   stripCasePrefix,
   summarizeDoc,
   SUPPORTED_LEAN,
-} from "../lean/ir.ts";
-import { compileLean } from "../lean/pipeline.ts";
+} from "../../plugins/pes/skills/statechart/scripts/lean/ir.ts";
+import { compileLean } from "../../plugins/pes/skills/statechart/scripts/lean/pipeline.ts";
 
 const makeDecl = (name: string, overrides: Partial<Decl> = {}): Decl => ({
   name,

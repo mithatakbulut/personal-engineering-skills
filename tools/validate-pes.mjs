@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Deterministic PES distribution validator (zero external dependencies).
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const VERSION = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
@@ -18,7 +18,7 @@ function requiredFile(rel) {
   return readFileSync(join(ROOT, rel));
 }
 
-const CORRUPTED_ATTRIBUTION = /Lauren Tan['’]s\s+(?:\[)?pes\b|Original pes\b|Christian Bager Bach Houmann['’]s pes\b|PES Maintainers\s*\(derived from|\bpes-claude\b|\bpes-icon\.png\b|cursor\/plugins\/(?:(?:blob|tree)\/[^/\s]+\/)?pes\b|cursor\/plugins\/[^)\s]*\/02-pes-mode\.md|chhoumann\/pes\b|mithatakbulut\/personal-engineering-skills\/(?:blob|raw)\/[^/\s]+\/(?:NOTICE(?:-skills)?|CHANGES|SECURITY)\.md/i;
+const CORRUPTED_ATTRIBUTION = /Lauren Tan['’]s\s+(?:\[)?pes\b|Original pes\b|Christian Bager Bach Houmann['’]s pes\b|PES Maintainers\s*\(derived from|\bpes-claude\b|cursor\/plugins\/(?:(?:blob|tree)\/[^/\s]+\/)?pes\b|cursor\/plugins\/[^)\s]*\/02-pes-mode\.md|chhoumann\/pes\b|mithatakbulut\/personal-engineering-skills\/(?:blob|raw)\/[^/\s]+\/(?:NOTICE(?:-skills)?|CHANGES|SECURITY)\.md/i;
 
 function checkAttribution(rel, text) {
   const corrupted = text.match(CORRUPTED_ATTRIBUTION);
@@ -55,8 +55,7 @@ const provenance = [
   "sergchil/jutsu/commit/da9442422c72cc99442c1ce3500d2f2485234a31",
   "t3dotgg/tstack",
   ...[95, 97, 153, 271, 277].map((pr) => "https://github.com/michael-denyer/pstack-claude/pull/" + pr),
-  "plugins/pes/.claude-plugin/icon.png",
-  "plugins/pes/assets/pstack-icon.png",
+  "plugins/pes/assets/pes-icon.png",
   "plugins/pes/assets/pstack-icon.prompt.txt",
 ];
 const rootNotice = requiredFile(notices[0])?.toString("utf8");
@@ -133,7 +132,7 @@ for (const rel of [
   if (data.skills !== undefined) checkManifestPath(rel, PLUGIN, data.skills, "directory");
 }
 
-for (const file of [".claude-plugin/icon.png", "assets/pstack-icon.png"]) {
+for (const file of ["assets/pes-icon.png"]) {
   checkManifestPath(PLUGIN_REL, PLUGIN, file);
 }
 for (const file of ["hooks.json", "hooks/hooks.json", "hooks/codex-hooks.json"]) {
@@ -196,6 +195,45 @@ for (const rel of ["hooks/session-start.sh", "hooks/session-start-context.md", "
   const path = join(PLUGIN_REL, rel);
   const text = requiredFile(path)?.toString("utf8");
   if (text !== undefined && STALE.test(text)) errors.push(path + ": contains stale upstream identifier");
+}
+
+
+// 5. Shared distribution metadata. VERSION plus this canonical manifest decide
+// the shared fields; each host keeps its own schema and host-only keys.
+const canonical = JSON.parse(readFileSync(join(PLUGIN, ".claude-plugin/plugin.json"), "utf8"));
+for (const host of ["claude", "codex", "antigravity"]) {
+  const rel = `${PLUGIN_REL}/.${host}-plugin/plugin.json`;
+  const data = JSON.parse(readFileSync(join(ROOT, rel), "utf8"));
+  for (const key of ["name", "version", "description"]) {
+    if (data[key] !== canonical[key]) errors.push(`${rel}: ${key} differs from the canonical manifest`);
+  }
+  if (data.author?.name !== canonical.author?.name || data.author?.url !== canonical.author?.url) {
+    errors.push(`${rel}: author differs from the canonical manifest`);
+  }
+  if (data.homepage !== canonical.homepage || data.repository !== canonical.repository) {
+    errors.push(`${rel}: repository metadata differs from the canonical manifest`);
+  }
+}
+
+// Package boundary: a maintainer checkout's dependencies never ship.
+for (const entry of readdirSync(PLUGIN, { recursive: true, withFileTypes: true })) {
+  if (entry.isDirectory() && (entry.name === "node_modules" || entry.name === ".git")) {
+    const where = relative(PLUGIN, entry.parentPath ?? PLUGIN);
+    errors.push("Unexpected shipped directory: " + join(PLUGIN_REL, where, entry.name));
+  }
+}
+
+// 6. Active documentation links (archived reports are historical and may refer
+// to paths from their own date; the active index must stay navigable).
+for (const name of readdirSync(join(ROOT, "docs"), { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).map((entry) => entry.name)) {
+  const rel = `docs/${name}`;
+  const text = readFileSync(join(ROOT, rel), "utf8");
+  for (const [, angle, bare] of text.matchAll(linkDestination)) {
+    const target = angle ?? bare;
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(target)) continue;
+    const path = decodeURIComponent(target.split(/[?#]/, 1)[0]).replace(/\\([()])/g, "$1");
+    if (!existsSync(resolve(ROOT, dirname(rel), path))) errors.push(`${rel}: broken link ${target}`);
+  }
 }
 
 if (errors.length) {

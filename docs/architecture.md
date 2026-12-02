@@ -60,3 +60,27 @@ Prefer upstream verification creation/maintenance. The project should provide do
 ## Verification and authority boundaries
 
 CI may run on a pushed branch/draft PR while local checks occur before PR filing. A created PR is not necessarily ready or merged. Only mark ready after required checks for its current head succeed. Use protected branch rules/required checks, independently controlled workflows and restricted credentials when guarantees matter. A Git SHA identifies a candidate but does not make an agent-controlled branch immutable; check head identity again when making a readiness claim. Local evidence files are diagnostic, not tamper-proof. Missing/unknown evidence remains unknown, not success. Do not give agents administrative rights or bypass protection.
+
+## PR watcher contract (current)
+
+PES has two watcher implementations with one shared behavioral contract:
+
+| Path | Runtime | Role |
+|---|---|---|
+| `plugins/pes/skills/pes-mode/scripts/watch-pr` | Bun + Commander | Full local watcher: single PR, stack, queued stack, NDJSON/pretty output |
+| `plugins/pes/skills/babysit-pr/scripts/pr-wait` | Python 3 standard library | Bun-free fallback and non-T3 watcher: one PR, event lines, bounded polling |
+| T3 `watch_pull_request` / `unwatch_pull_request` | T3 Code | Event-driven watcher inside T3; preferred when available |
+
+Rules that both file-based watchers keep: one watcher per PR, required checks
+read from the base branch, the current head SHA decides a verdict, a missing
+check counts as pending, a failed required check or a DIRTY/BEHIND base stops
+with a nonzero status, no merge is performed or implied, state is per PR, and
+the watcher exits rather than polling forever. `pr-wait` remains the supported
+path where Bun is not installed; `watch-pr` is the richer path where Bun is
+present. They are not run together for the same PR. T3 owns its own watch
+lifecycle, and the coordinator calls `unwatch_pull_request` on every terminal
+path.
+
+This is a documented compatibility split, not two competing policies. A future
+consolidation can keep the Python CLI contract and reuse the Bun policy tests,
+but it must not force Bun into the base install or drop the no-Bun path.

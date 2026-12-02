@@ -58,6 +58,7 @@ const copyRepo = (dst) => cpSync(ROOT, dst, { recursive: true, filter: (src) => 
 
 function walk(dir, prefix, out) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (SKIP.has(entry.name)) continue;
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) walk(full, rel, out);

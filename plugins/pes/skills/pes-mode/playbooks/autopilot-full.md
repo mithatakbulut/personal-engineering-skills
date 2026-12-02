@@ -1,6 +1,6 @@
 ### Autopilot-full
 
-> **No-Merge Default (PES Policy):** `PR_READY` is the default delivery boundary. Do **not** invoke or execute this playbook to merge PRs, enable auto-merge, enter a merge queue, or push directly to the default branch unless the user explicitly commands a merge for a specific PR. Use `playbooks/autopilot-stack.md` instead, stop at `PR_READY`, and call `unwatch_pull_request` before handoff.
+> **No-Merge Default (PES Policy):** `PR_READY` is the default delivery boundary. Do **not** invoke or execute this playbook to merge PRs, enable auto-merge, enter a merge queue, or push directly to the default branch unless the user gives a narrowly scoped, explicit, per-PR merge authorization in the same conversation. Permission to implement, review, or deliver is not merge authorization. For default delivery use `playbooks/autopilot-stack.md`, stop at `PR_READY`, and call `unwatch_pull_request` before handoff.
 
 **You own the verdicts, never the PRs. One owner carries each PR from build to merge, and nothing merges until your swarm, which never wrote the code, has proven the code that lands.**
 
