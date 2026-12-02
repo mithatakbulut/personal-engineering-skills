@@ -24,17 +24,24 @@ Applies on top of `plugins/pes` (`pes-mode` + bundled `file-pr`, `leaving-pr-com
 - The behavioral rules above (serial execution, no-fallback, no-merge, effort preservation, leaf non-recursion) are **instruction-based policies** enforced through skill, hook, and overlay prompts — not a deterministic runtime enforcement engine.
 - Deterministic guarantees are provided only by the distribution validator (`tools/validate-pes.mjs`) and installer/uninstaller tooling (`tools/install/*.mjs`).
 
-## 3. Complementary PR Skills
+## 4. Complementary PR Skills
 
 - Use `plugins/pes/skills/file-pr/SKILL.md` for problem-first PR descriptions and REST fallback on GraphQL rate limits.
 - Use `plugins/pes/skills/leaving-pr-comments/SKILL.md` for `> [!NOTE]` attribution on agent-authored PR comments.
 - Use `watch_pull_request` + `gh` inside T3 Code; use `plugins/pes/skills/babysit-pr/scripts/pr-wait` (`python3`) when outside T3 or as a Bun-free fallback.
 
-## 4. OpenCode & Cross-Harness Skill Loading
+## 5. OpenCode & Cross-Harness Skill Loading
 
 - OpenCode (`opencode`) is not managed by `tools/install.mjs` plugin registries. Always pass explicit absolute paths to any `SKILL.md` or `worker.md` in the `delegate_task` brief when targeting OpenCode.
 
-## 5. PR Evidence
+## 6. CI Cost Hygiene
+
+- Run the repository's documented local checks before pushing. Batch related edits into meaningful pushes; do not use remote CI as a per-edit feedback loop.
+- Use draft PRs for early feedback. Expensive suites are deferred until the PR is marked ready for review; mark ready only after local checks pass.
+- Read the `CI required` aggregate check. A skipped, cancelled, or missing required job is not a pass.
+- Re-run failed jobs, not an entire matrix whose other jobs already passed. See `docs/ci.md`.
+
+## 7. PR Evidence
 
 - A PR that changes a user-visible surface carries real before/after screenshots, a short recording, terminal or API output, or benchmark results in `## Visual Evidence` or `## Evidence`, placed before `## Verification`.
 - Capture the baseline before implementation, keep it tied to the base SHA, and associate the candidate with the exact verified head SHA. Recapture when later commits change verified behavior.

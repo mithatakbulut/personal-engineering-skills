@@ -16,6 +16,8 @@ A personal, globally installed, Git-versioned engineering skill distribution for
 | [custom-skills.md](custom-skills.md) | Proposed additions, priorities and explicit build/no-build tests |
 | [benchmark.md](benchmark.md) | Authentication App pilot and ongoing skill evaluations |
 | [agent-handoff.md](agent-handoff.md) | Ready-to-use local coding-agent brief and implementation checkpoints |
+| [ci.md](ci.md) | Change-aware CI suites, fail-closed merge gate, local verification, and push guidance |
+| [ci-cost-report.md](ci-cost-report.md) | Measured CI baseline, optimized execution paths, and projected savings |
 
 Read this README, plan and upstream research first. The remaining documents are design constraints, not claims that the software already exists. Local implementation must verify the installed T3 version, skill loading and provider options before committing to a particular port or config format.
 
