@@ -82,8 +82,11 @@ function claimReclaim(lock) {
   try {
     create(meta);
   } catch (err) {
-    if (err?.code === "EEXIST") return false;
-    throw err;
+    if (err?.code !== "EEXIST") throw err;
+    if (stale(owner(meta))) {
+      throw new Error(`${meta} is a stale reclaim guard, so no PES operation can reclaim ${lock}; remove ${meta} after confirming no PES operation is running`);
+    }
+    return false;
   }
   try {
     if (!stale(owner(guard))) return false;

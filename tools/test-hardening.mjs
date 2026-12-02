@@ -2130,3 +2130,14 @@ test("P1 Lock: concurrent stale takeovers never overlap the critical section", a
     }
   });
 });
+
+test("P2 Lock: a stale reclaim meta guard fails with an actionable error", async () => {
+  await withTempDir((tmp) => {
+    const lock = join(tmp, ".pes-home.lock");
+    writeFileSync(lock, JSON.stringify({ pid: 999999999, at: new Date(0).toISOString() }), { mode: 0o600 });
+    writeFileSync(`${lock}.reclaim`, JSON.stringify({ pid: 999999998, at: new Date(0).toISOString() }), { mode: 0o600 });
+    writeFileSync(`${lock}.reclaim.claim`, JSON.stringify({ pid: 999999997, at: new Date(0).toISOString() }), { mode: 0o600 });
+    assert.throws(() => acquireLock(tmp, ".pes-home.lock"), /stale reclaim guard.*remove/);
+    assert.equal(existsSync(`${lock}.reclaim.claim`), true);
+  });
+});
