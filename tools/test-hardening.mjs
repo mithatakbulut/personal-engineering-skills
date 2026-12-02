@@ -1684,7 +1684,8 @@ test("P0 Rollback (PES-02): a replaced home anchor cannot redirect a scoped JSON
     const cache = join(claude, "plugins", "cache", "pes");
     const settings = join(claude, "settings.json");
     writeFileSync(settings, JSON.stringify({ enabledPlugins: { "pes@pes": false }, theme: "dark" }) + "\n");
-    const paths = safetyPaths(claude, cache);
+    // Settings only: the tree entry must not mask a scoped-JSON failure.
+    const paths = [safetyPaths(claude, cache)[1]];
     const dir = join(tmp, "backup");
     createBackup({ dir, home, paths });
 

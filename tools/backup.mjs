@@ -16,7 +16,9 @@
 // Containment: every write resolves through the home recorded at backup time.
 // A root or ancestor that became a symlink to another location is refused
 // instead of walked, so an edited manifest or a replaced directory cannot
-// redirect the restore outside the PES-managed tree.
+// redirect the restore outside the PES-managed tree. The CLI always binds the
+// manifest to the paths current discovery manages; direct module callers that
+// pass no discovery are still bounded by each entry's recorded anchor.
 import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
@@ -782,10 +784,18 @@ export function restoreBackup({ dir, dryRun = false, pluginRoot, env, home, home
       }
       return;
     }
-    const current = readState(path);
+    let target;
+    try {
+      ({ target } = containedPath(entry));
+    } catch (err) {
+      failed.push({ path, error: err.message });
+      return;
+    }
+    // Read the contained target, not the original path: a replaced ancestor is
+    // refused before any bytes outside the recorded anchor are walked.
+    const current = readState(target);
     if (equalState(current, state)) return;
     try {
-      const { target } = containedPath(entry);
       if (state.kind === "absent") {
         if (!looksLikePes(target, current)) {
           preserved.push({ path, reason: "created after the backup and not PES output" });
