@@ -153,7 +153,7 @@ describe("snapshot query planning", () => {
   });
 });
 
-it("scans stacks tier-major so an upes conflict outranks frontier CI", async () => {
+it("scans stacks tier-major so an upstack conflict outranks frontier CI", async () => {
   const frontier = await readSnapshot({
     reader: fakeReader({
       fastPath: { kind: "checks", checks: [failedCheck()] },
@@ -163,13 +163,13 @@ it("scans stacks tier-major so an upes conflict outranks frontier CI", async () 
     pendingHistory: "omit",
     allowDraft: false,
   });
-  const upes = await readSnapshot({
+  const upstack = await readSnapshot({
     reader: fakeReader({ facts: { mergeable: "CONFLICTING" } }),
     context: context(11),
     pendingHistory: "omit",
     allowDraft: false,
   });
-  const decision = selectTierMajorStackDecision([frontier, upes]);
+  const decision = selectTierMajorStackDecision([frontier, upstack]);
   expect(decision).toMatchObject({
     kind: "blocker",
     blocker: { kind: "merge-conflicts", pr: { number: 11 } },
@@ -183,19 +183,19 @@ it("attributes a stack wait to the PR whose checks are pending, not the bottom",
     pendingHistory: "omit",
     allowDraft: false,
   });
-  const pendingUpes = await readSnapshot({
+  const pendingUpstack = await readSnapshot({
     reader: fakeReader({
-      fastPath: { kind: "checks", checks: [pendingCheck("upes-build")] },
+      fastPath: { kind: "checks", checks: [pendingCheck("upstack-build")] },
     }),
     context: context(21),
     pendingHistory: "omit",
     allowDraft: false,
   });
-  const decision = selectTierMajorStackDecision([readyBottom, pendingUpes]);
+  const decision = selectTierMajorStackDecision([readyBottom, pendingUpstack]);
   expect(decision).toMatchObject({
     kind: "waiting",
     frontier: { number: 21 },
-    pending: [{ name: "upes-build" }],
+    pending: [{ name: "upstack-build" }],
   });
 });
 

@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -18,10 +18,29 @@ const PES_AUTHOR = { name: "PES Maintainers", url: "https://github.com/mithatakb
 const PES_DESCRIPTION = "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.";
 const LICENSES = ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos"];
 
+// Files PES owns outright. A sync preserves them byte for byte instead of
+// transforming upstream, so regeneration is deterministic and an upstream
+// change to them is a deliberate manual merge. `tools/verify-upstream.mjs`
+// fails when upstream moves and this list needs review.
+export const PRESERVED_FILES = ["plugins/pes/README.md", "tools/install/antigravity.mjs"];
+
+// Every path a sync writes. Regeneration in a disposable checkout is compared
+// against the committed tree on exactly these paths.
+export const MANAGED_PATHS = [
+  "plugins/pes",
+  "tools/install",
+  "tools/install.mjs",
+  "tools/plugin.mjs",
+  "tools/frozen-hooks.json",
+  ".claude-plugin/marketplace.json",
+  ".agents/plugins/marketplace.json",
+];
+
+
 const TEXT_EXTS = new Set([".md", ".mjs", ".js", ".ts", ".json", ".sh", ".ps1", ".yaml", ".yml", ".txt", ""]);
 
-function expectedSha(section, key = "commit") {
-  const block = LOCK_TEXT.split(`${section}:`)[1];
+function expectedSha(section, key = "commit", lockText = LOCK_TEXT) {
+  const block = lockText.split(`${section}:`)[1];
   if (!block) throw new Error(`Missing ${section} in upstream.lock.yaml`);
   const m = block.match(new RegExp(`^\\s+${key}:\\s*([0-9a-f]{40})`, "m"));
   if (!m) throw new Error(`Missing ${key} for ${section} in upstream.lock.yaml`);
@@ -37,7 +56,7 @@ function verifyCheckout(dir, expected, allowUnpinned, name) {
   return actual;
 }
 
-export function transformText(text, relPath) {
+export function transformText(text, relPath, version = VERSION) {
   if (/(?:^|\/)references\/licenses\//.test(relPath) ||
       /^(?:LICENSE|NOTICE|THIRD_PARTY_NOTICES)(?:[.-]|$)/.test(basename(relPath)) ||
       relPath === "assets/pstack-icon.prompt.txt" || relPath === "README.md") {
@@ -56,19 +75,14 @@ export function transformText(text, relPath) {
     ).replace(
       /npx -y github:chhoumann\/t3-pstack(?= install)/g,
       "npx -y github:" + PES_REPO,
-    ).replace(
-      "t3-pstack is pstack rewritten for T3 Code,",
-      "PES builds on pstack and t3-pstack for T3 Code,",
     );
   } else if (relPath === "tools/install.mjs" || relPath === "tools/install/common.mjs") {
-    out = out.replace(
-      /(^export const HOME_REPO = "|npx -y github:)chhoumann\/t3-pstack/gm,
-      (_, prefix) => prefix + PES_REPO,
-    );
+    // These files name the distribution's own repository, never the upstream source.
+    out = out.replaceAll("chhoumann/t3-pstack", PES_REPO);
   }
 
   // Rename the installed namespace and preserve attribution, URLs, and repo slugs.
-  const provenance = /Copyright|©|\(c\)\s+\d{4}|Lauren Tan|Michael Denyer|Christian Bager Bach Houmann|Sergey Chilingaryan|Theo Browne|\b(?:derived from|ported from|inherited from|builds on|based on|carried by|adapted from|upstream source|originally from)\b|\bcredits?:/i;
+  const provenance = /Copyright|©|\(c\)\s+\d{4}|Lauren Tan|Michael Denyer|Christian Bager Bach Houmann|Sergey Chilingaryan|Theo Browne|\b(?:derived from|ported from|inherited from|carried by|adapted from|upstream source|originally from)\b|\bcredits?:/i;
   const references = /((?:\[[^\]\n]*\]\()?https?:\/\/[^\s<>"'`]+|(?:cursor\/plugins|chhoumann|michael-denyer|sergchil|t3dotgg)\/[\w./#-]+|\bpstack-claude\b)/;
   const hasVerdictHeader = relPath === "skills/pes-mode/scripts/watch-pr/verdicts.test.ts";
   out = out.split("\n").map((line, index) => {
@@ -87,6 +101,11 @@ export function transformText(text, relPath) {
       .replace(/(?<![\w-])pstack(?![\w-])/g, "pes")
     ).join("");
   }).join("\n");
+
+  if (relPath === "skills/pes-help/SKILL.md") {
+    // After the rename, so the sentence keeps the upstream project names.
+    out = out.replace("pes is pes rewritten for T3 Code,", "PES builds on pstack and t3-pstack for T3 Code,");
+  }
 
   // Installer local-checkout default + uninstall subcommand (PES-authored)
   if (relPath === "tools/install.mjs") {
@@ -121,12 +140,12 @@ export function transformText(text, relPath) {
     manifest.description = PES_DESCRIPTION;
     const plugin = manifest.plugins.find(({ name }) => name === "pes");
     plugin.description = PES_DESCRIPTION;
-    plugin.version = VERSION;
+    plugin.version = version;
     return JSON.stringify(manifest, null, 2) + "\n";
   }
   if (/^\.(?:claude|codex|antigravity)-plugin\/plugin\.json$/.test(relPath)) {
     const manifest = JSON.parse(out);
-    manifest.version = VERSION;
+    manifest.version = version;
     manifest.description = PES_DESCRIPTION;
     manifest.author = PES_AUTHOR;
     manifest.homepage = PES_URL;
@@ -191,8 +210,12 @@ function applyPesOverlays(out, relPath) {
       "keep merge-ready closed,",
     );
     out = out.replace(
-      "A fan-out run only to explore may fall back to one labelled sequential pass.",
+      " A fan-out run only to explore may fall back to one labelled sequential pass.",
       "",
+    );
+    out = out.replace(
+      "call `task_status` only when a result is needed mid-turn.",
+      "call `task_status` only when a result is needed mid-turn or to confirm terminal status and no pending child runs before dispatching the next worker.",
     );
     out = out.replace(
       "Autopilot-full's audit still replaces a stuck agent at once, without waiting for its stop, per that playbook.",
@@ -294,24 +317,47 @@ function applyPesOverlays(out, relPath) {
       "Run multiple parallel subagents across slices of history (e.g. last 2-4 weeks, split into 3 slices so each has enough material). Use each subagent's configured model and reasoning option per the Subagents section of the **pes-mode** skill.",
       "Dispatch subagents across slices of history (e.g. last 2-4 weeks, split into 3 slices so each has enough material) sequentially (`max_active_workers: 1` by default; parallel only when the user explicitly requests it), using the configured model and reasoning option per the Subagents section of the **pes-mode** skill.",
     );
-  } else if (relPath === "tools/install/antigravity.mjs") {
+  } else if (relPath === "hooks/session-start-context.md") {
+    // Regenerated from pristine upstream on every sync; the offline and pinned-upstream
+    // tests assert the generated text equals the committed copy.
+    out = out.replace("You have pes, pes for T3 Code.", "You have pes, the default software engineering workflow for T3 Code.");
     out = out.replace(
-      'import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";',
-      'import { createHash } from "node:crypto";\nimport { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";',
+      "Invoke the `pes:pes-mode` skill and follow its instructions when a task meets any of these:",
+      "Automatically activate `pes:pes-mode` for software engineering tasks without requiring an explicit slash command when a task meets any of these:",
     );
     out = out.replace(
-      'import { check, pluginIntact, readJson, tempBeside } from "./common.mjs";',
-      'import { check, pluginIntact, readJson, tempBeside } from "./common.mjs";\nimport { INSTALL_RECORD } from "../plugin.mjs";',
+      "- it involves a design or architecture choice\n",
+      "- it involves a design or architecture choice, or non-trivial risk (shared contracts, auth, infra, PR/CI workflows)\n",
     );
     out = out.replace(
-      'export const ANTIGRAVITY_MANIFEST = ".antigravity-plugin/plugin.json";',
-      'const sha256 = (data) => createHash("sha256").update(data).digest("hex");\n\nfunction* walkFiles(dir, prefix = "") {\n  for (const entry of readdirSync(dir, { withFileTypes: true })) {\n    if (entry.isDirectory()) yield* walkFiles(join(dir, entry.name), join(prefix, entry.name));\n    else yield join(prefix, entry.name);\n  }\n}\n\nfunction writeAntigravityRecord(fresh, version) {\n  const hashes = {};\n  for (const rel of walkFiles(fresh)) {\n    hashes[rel] = sha256(readFileSync(join(fresh, rel)));\n  }\n  const record = { installer: "pes", version, files: Object.keys(hashes), hashes };\n  writeFileSync(join(fresh, INSTALL_RECORD), JSON.stringify(record, null, 2) + "\\n", { flag: "wx" });\n}\n\nexport const ANTIGRAVITY_MANIFEST = ".antigravity-plugin/plugin.json";',
+      /^It routes to the right pes skill from there\..*$/m,
+      [
+        "Select and load only the matching playbook and leaf skills on demand from `pes:pes-mode`—never bulk-load the entire skill library. On Codex, open `pes:pes-mode`'s `SKILL.md` whole in a shell call of its own with `max_output_tokens: 10000`, since a smaller budget cuts out its middle.",
+        "Keep simple questions, informational requests, and contained single-file/one-line edits lightweight: answer or edit directly and verify on the real artifact without loading `pes:pes-mode` or spawning unnecessary delegates.",
+        'Explicit skill invocations (`/pes:<skill>`, `$pes:<skill>`) override automatic routing. Natural-language opt-outs (such as "skip PES", "no PES", "without PES", or "just answer directly") disable PES routing as requested.',
+      ].join("\n\n"),
     );
     out = out.replace(
-      "  const fresh = tempBeside(path);\n  cpSync(pluginRoot, fresh, { recursive: true });\n  writeFileSync(join(fresh, \"hooks.json\"), hooksFile(platform));\n  const old = existsSync(path) ? tempBeside(path) : undefined;\n  if (old) renameSync(path, old);\n  renameSync(fresh, path);\n  if (old) rmSync(old, { recursive: true, force: true });",
-      "  const fresh = tempBeside(path);\n  let old;\n  try {\n    cpSync(pluginRoot, fresh, { recursive: true });\n    writeFileSync(join(fresh, \"hooks.json\"), hooksFile(platform));\n    writeAntigravityRecord(fresh, version);\n    old = existsSync(path) ? tempBeside(path) : undefined;\n    if (old) renameSync(path, old);\n    renameSync(fresh, path);\n  } catch (err) {\n    // Rollback: remove our failed temp dir first; restore old only if path did not fail due to a concurrent occupant.\n    rmSync(fresh, { recursive: true, force: true });\n    const occupied = err?.code === \"ENOTEMPTY\" || err?.code === \"EEXIST\" || err?.code === \"EISDIR\";\n    if (!occupied && old && existsSync(old) && !lstatSync(path, { throwIfNoEntry: false })) {\n      renameSync(old, path);\n    }\n    throw err;\n  }\n  if (old) rmSync(old, { recursive: true, force: true });",
+      "A step it says to delegate goes through `delegate_task` to that role's sheet entry, and the reply lists which provider and model ran each step. A `delegate_task` child is a leaf instead. It does the work itself and starts no subagent unless its brief names one.",
+      "A step it says to delegate goes through `delegate_task` to that role's exact sheet entry (`max_active_workers: 1` serial by default, no automatic model or effort fallback, stop at `PR_READY`), and the reply lists which provider and model ran each step. A `delegate_task` child is a leaf instead: it does the work itself, does not recursively activate `pes-mode` orchestration, and starts no subagent unless its brief explicitly names one.",
     );
+    out = out.replace("User instructions (CLAUDE.md, AGENTS.md, direct requests)", "User instructions (CLAUDE.md, AGENTS.md, GEMINI.md, direct requests)");
   } else if (relPath === "tools/install/kiro.mjs") {
+    // The doctor compares every recorded file, not just existence, so a
+    // corrupted skill file fails instead of passing on the manifest and hook.
+    out = out.replace(
+      /const stale = \(path, record, \{ version, skills, pluginRoot \}\) =>\n[\s\S]*?;\n/,
+      `const sameBytes = (a, b) => existsSync(a) && existsSync(b) && readFileSync(a).equals(readFileSync(b));
+// Every file the record owns must still hold the bytes the plugin ships, so a
+// corrupted skill file fails the doctor instead of passing because the
+// manifest and the hook happen to exist.
+const stale = (path, record, { version, skills, pluginRoot }) =>
+  record.version !== version ||
+  !record.files.every((file) => sameBytes(join(pluginRoot, file), join(path, file))) ||
+  ![...skills.keys()].every((name) => existsSync(join(path, "skills", name, "SKILL.md"))) ||
+  !SESSION_START_FILES.every((file) => sameBytes(join(pluginRoot, file), join(path, file)));
+`,
+    );
     out = out.replace(
       /function replaceCopy\(path, state, hooks, context\) \{[\s\S]*?\n\}/,
       `function replaceCopy(path, state, hooks, context) {
@@ -400,7 +446,7 @@ function applyPesOverlays(out, relPath) {
   return out;
 }
 
-function copyAndTransformTree(srcDir, dstDir, relPrefix = "") {
+function copyAndTransformTree(srcDir, dstDir, relPrefix = "", version = VERSION) {
   mkdirSync(dstDir, { recursive: true });
   for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
     const src = join(srcDir, entry.name);
@@ -416,13 +462,13 @@ function copyAndTransformTree(srcDir, dstDir, relPrefix = "") {
     const rel = relPrefix ? `${relPrefix}/${dstName}` : dstName;
 
     if (entry.isDirectory()) {
-      copyAndTransformTree(src, dst, rel);
+      copyAndTransformTree(src, dst, rel, version);
     } else if (entry.isFile()) {
       const ext = extname(entry.name);
       const mode = statSync(src).mode;
       if (TEXT_EXTS.has(ext)) {
         const content = readFileSync(src, "utf8");
-        writeFileSync(dst, transformText(content, rel), { mode });
+        writeFileSync(dst, transformText(content, rel, version), { mode });
       } else {
         cpSync(src, dst);
       }
@@ -444,24 +490,35 @@ function main() {
     process.exit(2);
   }
 
-  const t3PstackDir = resolve(values["t3-pstack"]);
-  const tstackDir = resolve(values.tstack);
+  const { version, t3Sha, tstackSha } = syncPes({
+    root: ROOT,
+    primary: resolve(values["t3-pstack"]),
+    tstack: resolve(values.tstack),
+    allowUnpinned: values["allow-unpinned"],
+  });
+  console.log(`Synced PES ${version} from t3-pstack@${t3Sha.slice(0, 8)} + tstack@${tstackSha.slice(0, 8)}`);
+}
 
-  const t3Sha = verifyCheckout(t3PstackDir, expectedSha("primary_port"), values["allow-unpinned"], "t3-pstack");
-  const tstackSha = verifyCheckout(tstackDir, expectedSha("complementary_skills"), values["allow-unpinned"], "tstack");
+// Regenerate the distribution in `root` from two pinned upstream checkouts.
+// `root` may be a disposable copy of the repository, which is how
+// tools/verify-upstream.mjs proves the committed output is reproducible.
+export function syncPes({ root, primary, tstack, allowUnpinned = false }) {
+  const version = readFileSync(join(root, "VERSION"), "utf8").trim();
+  const lockText = readFileSync(join(root, "upstream.lock.yaml"), "utf8");
+  const t3Sha = verifyCheckout(primary, expectedSha("primary_port", "commit", lockText), allowUnpinned, "t3-pstack");
+  const tstackSha = verifyCheckout(tstack, expectedSha("complementary_skills", "commit", lockText), allowUnpinned, "tstack");
 
-  const pluginDst = join(ROOT, "plugins", "pes");
-  const distributionFiles = ["README.md", "hooks/session-start-context.md"].map(
-    (file) => [file, readFileSync(join(pluginDst, file))],
-  );
-  const notice = readFileSync(join(ROOT, "THIRD_PARTY_NOTICES.md"), "utf8")
+  const pluginDst = join(root, "plugins", "pes");
+  // Read before the rebuild: these are PES-owned files, not transform output.
+  const preserved = new Map(PRESERVED_FILES.map((rel) => [rel, readFileSync(join(root, rel))]));
+  const notice = readFileSync(join(root, "THIRD_PARTY_NOTICES.md"), "utf8")
     .replaceAll("(vendor/tstack/LICENSE)", "(LICENSE-tstack)");
   const licenses = new Map();
   for (const file of [...LICENSES, "LICENSE-tstack"]) {
     const isTstack = file === "LICENSE-tstack";
     const source = isTstack ? "vendor/tstack/LICENSE" : file;
-    const upstream = join(isTstack ? tstackDir : t3PstackDir, isTstack ? "LICENSE" : file);
-    const bytes = readFileSync(join(ROOT, source));
+    const upstream = join(isTstack ? tstack : primary, isTstack ? "LICENSE" : file);
+    const bytes = readFileSync(join(root, source));
     if (!bytes.equals(readFileSync(upstream))) {
       throw new Error(`${source} differs from ${upstream}. Review the upstream license and update the local copy before syncing.`);
     }
@@ -470,16 +527,15 @@ function main() {
 
   // Rebuild plugins/pes cleanly.
   rmSync(pluginDst, { recursive: true, force: true });
-  copyAndTransformTree(join(t3PstackDir, "plugins", "pstack"), pluginDst);
+  copyAndTransformTree(join(primary, "plugins", "pstack"), pluginDst, "", version);
 
   // Bundle approved tstack subset inside plugins/pes/skills so plugin is 100% self-contained
   for (const skill of ["file-pr", "leaving-pr-comments", "babysit-pr"]) {
-    const src = join(tstackDir, "skills", skill);
+    const src = join(tstack, "skills", skill);
     if (!existsSync(src)) throw new Error(`Missing tstack skill: ${src}`);
-    copyAndTransformTree(src, join(pluginDst, "skills", skill), `skills/${skill}`);
+    copyAndTransformTree(src, join(pluginDst, "skills", skill), `skills/${skill}`, version);
   }
 
-  for (const [file, bytes] of distributionFiles) writeFileSync(join(pluginDst, file), bytes);
   const skillLicenses = join(pluginDst, "skills", "pes-mode", "references", "licenses");
   mkdirSync(skillLicenses, { recursive: true });
   for (const [file, bytes] of licenses) {
@@ -491,19 +547,24 @@ function main() {
 
   // Marketplace manifests
   for (const rel of [".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"]) {
-    const src = join(t3PstackDir, rel);
-    const dst = join(ROOT, rel);
-    mkdirSync(join(dst, ".."), { recursive: true });
-    writeFileSync(dst, transformText(readFileSync(src, "utf8"), rel));
+    const src = join(primary, rel);
+    const dst = join(root, rel);
+    mkdirSync(dirname(dst), { recursive: true });
+    writeFileSync(dst, transformText(readFileSync(src, "utf8"), rel, version));
   }
 
   // Installer tools (preserve tools/sync-upstream.mjs, tools/validate-pes.mjs, tools/install/opencode.mjs)
-  const toolsDst = join(ROOT, "tools");
-  copyAndTransformTree(join(t3PstackDir, "tools", "install"), join(toolsDst, "install"), "tools/install");
+  const toolsDst = join(root, "tools");
+  copyAndTransformTree(join(primary, "tools", "install"), join(toolsDst, "install"), "tools/install", version);
   for (const f of ["install.mjs", "plugin.mjs"]) {
-    const src = join(t3PstackDir, "tools", f);
+    const src = join(primary, "tools", f);
     const mode = statSync(src).mode;
-    writeFileSync(join(toolsDst, f), transformText(readFileSync(src, "utf8"), `tools/${f}`), { mode });
+    writeFileSync(join(toolsDst, f), transformText(readFileSync(src, "utf8"), `tools/${f}`, version), { mode });
+  }
+
+  for (const [rel, bytes] of preserved) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), bytes);
   }
 
   // Recompute frozen-hooks.json hashes for the transformed PES hooks
@@ -511,16 +572,16 @@ function main() {
   const frozen = {
     "plugins/pes/hooks/hooks.json": {
       sha256: hookDigest(readFileSync(join(pluginDst, "hooks", "hooks.json"), "utf8")),
-      changedIn: VERSION,
+      changedIn: version,
     },
     "plugins/pes/hooks/codex-hooks.json": {
       sha256: hookDigest(readFileSync(join(pluginDst, "hooks", "codex-hooks.json"), "utf8")),
-      changedIn: VERSION,
+      changedIn: version,
     },
   };
   writeFileSync(join(toolsDst, "frozen-hooks.json"), JSON.stringify(frozen, null, 2) + "\n");
 
-  console.log(`Synced PES ${VERSION} from t3-pstack@${t3Sha.slice(0, 8)} + tstack@${tstackSha.slice(0, 8)}`);
+  return { version, t3Sha, tstackSha };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

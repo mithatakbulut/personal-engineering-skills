@@ -37,6 +37,10 @@ node tools/validate-pes.mjs
 node --test tools/test-hardening.mjs
 ```
 
+`node tools/verify-upstream.mjs` fetches the pinned commits itself, regenerates twice in disposable checkouts, validates the result, and fails if the committed managed output differs. CI (`.github/workflows/ci.yml`) runs it on every pull request and on `main`. Offline tests use curated excerpts, so only this command proves the output came from the pinned upstream.
+
+Before updating a machine, `node tools/backup.mjs create` records the PES-managed paths privately; `node tools/backup.mjs restore --dir <backup>` puts them back after a failed update and reports anything it had to preserve.
+
 ## License & Credits
 
 PES is MIT-licensed. See the [license](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md) for copyright notices and pinned upstream revisions.

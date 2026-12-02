@@ -96,14 +96,20 @@ Executed in disposable `/tmp/pes-eval-repo` (and bare remote `/tmp/pes-eval-remo
 
 ## 5. Automated Test Results
 
-- `node tools/validate-pes.mjs`: **PASSED** (`70 skills, version 0.1.0, zero stale identifiers or broken links`).
-- `node --test tools/test-hardening.mjs`: **6/6 PASSED**:
+- `node tools/sync-upstream.mjs --t3-pstack /tmp/phase0-research/chhoumann_t3-pstack --tstack /tmp/phase0-research/tstack`: **PASSED** (`Synced PES 0.1.0 from t3-pstack@a3647e53 + tstack@11e37a74`).
+- `node tools/validate-pes.mjs`: **PASSED** (`70 skills, version 0.1.0, zero stale identifiers or broken links`, including root and standalone `plugins/pes/` license and notice checks).
+- `node --test tools/test-hardening.mjs`: **11/11 PASSED**:
   1. `P0 Policy: no automatic model fallback or unguarded adaptive effort`
-  2. `P0 Uninstall: preserves user config, models.md, custom skills, and non-PES symlinks`
-  3. `P0 Uninstall: reports failures when CLI uninstall fails instead of swallowing`
-  4. `P0 Install & Uninstall: Kiro roundtrip preserves user skills`
-  5. `P0 Rollback: Antigravity preserves prior install on failed update and cleans temp files`
-  6. `P0 Rollback: writeAtomic cleans temp file on failure`
+  2. `P1 Sync: transformText applies PES policy to pristine upstream inputs`
+  3. `P1 Sync: full sync preserves policy overlays, attribution, and standalone licenses`
+  4. `P0 Uninstall: preserves user config, models.md, custom skills, and non-PES symlinks`
+  5. `P0 Uninstall: reports failures when CLI uninstall fails instead of swallowing`
+  6. `P0 Install & Uninstall: Kiro roundtrip preserves user skills`
+  7. `P1 Antigravity: version bump preserves and reports local files`
+  8. `P1 Antigravity: same-version repair preserves and reports local files`
+  9. `P1 Antigravity: legacy repair preserves and reports local files`
+  10. `P0 Rollback: Antigravity preserves prior install on failed update and cleans temp files`
+  11. `P0 Rollback: writeAtomic cleans temp file on failure`
 - Isolated clean-checkout `install` / `doctor` / `uninstall` in temp `T3CODE_HOME`: **PASSED** (`doctor failed: 0`, `uninstall failed: 0`, live global installation untouched).
 
 ---
@@ -120,79 +126,145 @@ Executed in disposable `/tmp/pes-eval-repo` (and bare remote `/tmp/pes-eval-remo
 
 When ready to apply these hardened changes to the existing global PES installation:
 
-1. **Back up every affected provider installation, registration, hook, symlink, and configuration** into a timestamped backup directory:
+1. **Back up only the PES-affected paths** into a private (`0700`) timestamped backup directory. Never copy provider credentials (`.credentials.json`, `auth.json`), session logs, or unrelated user data:
    ```bash
-   STAMP=$(date +%Y%m%d-%H%M%S)
-   BACKUP_DIR="$HOME/.pes-pre-update-backup-$STAMP"
-   mkdir -p "$BACKUP_DIR"
+   (
+     umask 077
+     STAMP=$(date +%Y%m%d-%H%M%S)
+     BACKUP_DIR="$HOME/.pes-pre-update-backup-$STAMP"
+     mkdir -p -m 700 "$BACKUP_DIR"
 
-   # 1. PES configuration & model sheet
-   [ -d "$HOME/.config/pes" ] && cp -a "$HOME/.config/pes" "$BACKUP_DIR/config-pes"
+     copy_if_present() {
+       local src="$1" dst="$2"
+       if [ -L "$src" ] || [ -e "$src" ]; then
+         mkdir -p "$(dirname "$dst")"
+         cp -a "$src" "$dst"
+       fi
+     }
 
-   # 2. Claude Code registrations, plugins, & pes-models.md symlink
-   [ -d "$HOME/.claude" ] && cp -a "$HOME/.claude" "$BACKUP_DIR/claude"
+     # 1. PES configuration & model sheet
+     PES_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/pes"
+     copy_if_present "$PES_CFG/models.md" "$BACKUP_DIR/config-pes/models.md"
+     copy_if_present "$PES_CFG/policy.md" "$BACKUP_DIR/config-pes/policy.md"
 
-   # 3. Codex registrations, plugins, hooks trust, & pes-models.md symlink
-   [ -d "$HOME/.codex" ] && cp -a "$HOME/.codex" "$BACKUP_DIR/codex"
+     # 2. Claude Code (settings, registrations, PES cache/marketplace, & pes-models.md symlink only)
+     CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+     copy_if_present "$CLAUDE_DIR/settings.json" "$BACKUP_DIR/claude/settings.json"
+     copy_if_present "$CLAUDE_DIR/plugins/installed_plugins.json" "$BACKUP_DIR/claude/plugins/installed_plugins.json"
+     copy_if_present "$CLAUDE_DIR/plugins/known_marketplaces.json" "$BACKUP_DIR/claude/plugins/known_marketplaces.json"
+     copy_if_present "$CLAUDE_DIR/plugins/cache/pes" "$BACKUP_DIR/claude/plugins/cache/pes"
+     copy_if_present "$CLAUDE_DIR/plugins/marketplaces/pes" "$BACKUP_DIR/claude/plugins/marketplaces/pes"
+     copy_if_present "$CLAUDE_DIR/pes-models.md" "$BACKUP_DIR/claude/pes-models.md"
 
-   # 4. Antigravity T3 profiles (plugins & config)
-   if [ -d "$HOME/.t3/userdata/providers/antigravity" ]; then
-     mkdir -p "$BACKUP_DIR/antigravity"
-     cp -a "$HOME/.t3/userdata/providers/antigravity" "$BACKUP_DIR/antigravity/"
-   fi
+     # 3. Codex (config, hooks, PES cache/marketplace, & pes-models.md symlink only)
+     CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+     copy_if_present "$CODEX_DIR/config.toml" "$BACKUP_DIR/codex/config.toml"
+     copy_if_present "$CODEX_DIR/hooks.json" "$BACKUP_DIR/codex/hooks.json"
+     copy_if_present "$CODEX_DIR/plugins/cache/pes" "$BACKUP_DIR/codex/plugins/cache/pes"
+     copy_if_present "$CODEX_DIR/plugins/marketplaces/pes" "$BACKUP_DIR/codex/plugins/marketplaces/pes"
+     copy_if_present "$CODEX_DIR/pes-models.md" "$BACKUP_DIR/codex/pes-models.md"
 
-   # 5. Kiro home (if present)
-   [ -d "$HOME/.kiro" ] && cp -a "$HOME/.kiro" "$BACKUP_DIR/kiro"
+     # 4. Antigravity T3 profiles (only config/plugins/pes & config/config.json per profile)
+     AGY_ROOT="$HOME/.t3/userdata/providers/antigravity"
+     if [ -d "$AGY_ROOT" ]; then
+       for prof in "$AGY_ROOT"/*; do
+         [ -d "$prof" ] || continue
+         id=$(basename "$prof")
+         copy_if_present "$prof/config/plugins/pes" "$BACKUP_DIR/antigravity/$id/config/plugins/pes"
+         copy_if_present "$prof/config/config.json" "$BACKUP_DIR/antigravity/$id/config/config.json"
+       done
+     fi
 
-   # 6. OpenCode AGENTS.md & skill symlinks
-   [ -d "$HOME/.config/opencode" ] && cp -a "$HOME/.config/opencode" "$BACKUP_DIR/opencode"
+     # 5. Kiro home (only PES copy, hooks/pes.json, & PES skill symlinks)
+     KIRO_DIR="${KIRO_HOME:-$HOME/.kiro}"
+     copy_if_present "$KIRO_DIR/pes" "$BACKUP_DIR/kiro/pes"
+     copy_if_present "$KIRO_DIR/hooks/pes.json" "$BACKUP_DIR/kiro/hooks/pes.json"
+     if [ -d "$KIRO_DIR/skills" ]; then
+       for link in "$KIRO_DIR/skills"/*; do
+         [ -L "$link" ] || continue
+         case "$(readlink "$link")" in
+           *"/pes/skills/"*) copy_if_present "$link" "$BACKUP_DIR/kiro/skills/$(basename "$link")" ;;
+         esac
+       done
+     fi
 
-   # 7. Global Gemini rules (if present)
-   [ -f "$HOME/.gemini/GEMINI.md" ] && cp -a "$HOME/.gemini/GEMINI.md" "$BACKUP_DIR/GEMINI.md"
+     # 6. OpenCode AGENTS.md & PES skill symlinks
+     OC_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
+     copy_if_present "$OC_DIR/AGENTS.md" "$BACKUP_DIR/opencode/AGENTS.md"
+     for skill in pes-mode file-pr leaving-pr-comments babysit-pr; do
+       copy_if_present "$OC_DIR/skills/$skill" "$BACKUP_DIR/opencode/skills/$skill"
+     done
 
-   echo "Backup saved to $BACKUP_DIR"
+     # 7. Global Gemini rules (if present)
+     copy_if_present "$HOME/.gemini/GEMINI.md" "$BACKUP_DIR/gemini/GEMINI.md"
+
+     echo "Private backup saved to $BACKUP_DIR (mode $(stat -f %Lp "$BACKUP_DIR" 2>/dev/null || stat -c %a "$BACKUP_DIR"))"
+   )
    ```
 2. **Update from this checkout** (only after explicit user approval):
    ```bash
    node tools/install.mjs update && node tools/install.mjs doctor
    ```
-3. **Rollback if needed**:
-   - Restore the backed-up directories/files from `$BACKUP_DIR` (or re-run `node tools/install.mjs install --source <previous-commit-checkout>`).
+3. **Exact restoration steps** (if rollback is needed):
+   ```bash
+   BACKUP_DIR="$HOME/.pes-pre-update-backup-<STAMP>"  # set to the backup directory from step 1
 
----
+   restore_file_or_link() {
+     local src="$1" dst="$2"
+     if [ -L "$src" ] || [ -e "$src" ]; then
+       mkdir -p "$(dirname "$dst")"
+       rm -rf "$dst"
+       cp -a "$src" "$dst"
+     fi
+   }
 
-## 8. Open-Source Attribution, Licensing, & Provenance Audit
+   # 1. PES configuration & model sheet
+   PES_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/pes"
+   restore_file_or_link "$BACKUP_DIR/config-pes/models.md" "$PES_CFG/models.md"
+   restore_file_or_link "$BACKUP_DIR/config-pes/policy.md" "$PES_CFG/policy.md"
 
-### Findings
+   # 2. Claude Code
+   CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+   restore_file_or_link "$BACKUP_DIR/claude/settings.json" "$CLAUDE_DIR/settings.json"
+   restore_file_or_link "$BACKUP_DIR/claude/plugins/installed_plugins.json" "$CLAUDE_DIR/plugins/installed_plugins.json"
+   restore_file_or_link "$BACKUP_DIR/claude/plugins/known_marketplaces.json" "$CLAUDE_DIR/plugins/known_marketplaces.json"
+   restore_file_or_link "$BACKUP_DIR/claude/plugins/cache/pes" "$CLAUDE_DIR/plugins/cache/pes"
+   restore_file_or_link "$BACKUP_DIR/claude/plugins/marketplaces/pes" "$CLAUDE_DIR/plugins/marketplaces/pes"
+   restore_file_or_link "$BACKUP_DIR/claude/pes-models.md" "$CLAUDE_DIR/pes-models.md"
 
-1. **Corrupted attribution in namespace transform (`tools/sync-upstream.mjs`)**: Blind global replacements (`pstack` -> `pes`, `t3-pstack` -> `pes`, `poteto-mode` -> `pes-mode`, `Christian Bager Bach Houmann` -> `PES Maintainers (derived from Christian Bager Bach Houmann's pes)`) rewrote upstream project names and URLs inside attribution statements, licenses, manifests, and skill guide links.
-2. **Misleading manifest & README phrasing**: `.claude-plugin/marketplace.json`, `plugins/pes/.claude-plugin/plugin.json`, `plugins/pes/.codex-plugin/plugin.json`, `plugins/pes/.antigravity-plugin/plugin.json`, and `plugins/pes/README.md` contained phrases such as `"Lauren Tan's pes"`, `"Original pes by Lauren Tan"`, and `"PES Maintainers (derived from Christian Bager Bach Houmann's pes)"`.
-3. **Broken upstream & notice links**:
-   - `plugins/pes/README.md` linked to `https://github.com/cursor/plugins/tree/main/pes` and nonexistent `SECURITY.md` / `NOTICE.md` files.
-   - `plugins/pes/skills/pes-help/SKILL.md` linked to `https://github.com/cursor/plugins/blob/main/pes/docs/guide/...` and `02-pes-mode.md`.
-   - `plugins/pes/skills/pes-mode/references/licenses/NOTICE.md` linked to `cursor/plugins/.../pes`, `michael-denyer/pes-claude`, and nonexistent `NOTICE.md` / `CHANGES.md` files.
-4. **Missing `tstack` MIT license in standalone plugin**: `plugins/pes/` and `plugins/pes/skills/pes-mode/references/licenses/` omitted `LICENSE-tstack` (`vendor/tstack/LICENSE`), and `plugins/pes/THIRD_PARTY_NOTICES.md` linked to `vendor/tstack/LICENSE` outside the standalone plugin directory.
-5. **Corrupted packaged license & asset provenance**:
-   - `plugins/pes/skills/pes-mode/references/licenses/LICENSE` had `Copyright (c) 2026 Christian Bager Bach Houmann` overwritten.
-   - `plugins/pes/.codex-plugin/plugin.json` and `plugins/pes/.antigravity-plugin/plugin.json` referenced nonexistent `assets/pes-icon.png` instead of the inherited `assets/pstack-icon.png`, and `plugins/pes/assets/pstack-icon.prompt.txt` rewrote `pstack-claude` to `pes-claude`.
-   - `plugins/pes/skills/pes-mode/scripts/watch-pr/verdicts.test.ts` rewrote `pstack-claude` / `t3-pstack` in its attribution header.
+   # 3. Codex
+   CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+   restore_file_or_link "$BACKUP_DIR/codex/config.toml" "$CODEX_DIR/config.toml"
+   restore_file_or_link "$BACKUP_DIR/codex/hooks.json" "$CODEX_DIR/hooks.json"
+   restore_file_or_link "$BACKUP_DIR/codex/plugins/cache/pes" "$CODEX_DIR/plugins/cache/pes"
+   restore_file_or_link "$BACKUP_DIR/codex/plugins/marketplaces/pes" "$CODEX_DIR/plugins/marketplaces/pes"
+   restore_file_or_link "$BACKUP_DIR/codex/pes-models.md" "$CODEX_DIR/pes-models.md"
 
-### Fixes Applied
+   # 4. Antigravity T3 profiles
+   AGY_ROOT="$HOME/.t3/userdata/providers/antigravity"
+   for prof_bak in "$BACKUP_DIR/antigravity"/*; do
+     [ -d "$prof_bak" ] || continue
+     id=$(basename "$prof_bak")
+     restore_file_or_link "$prof_bak/config/plugins/pes" "$AGY_ROOT/$id/config/plugins/pes"
+     restore_file_or_link "$prof_bak/config/config.json" "$AGY_ROOT/$id/config/config.json"
+   done
 
-- **Root `README.md` & `plugins/pes/README.md`**: Explicitly describe PES as a derivative distribution maintained by `PES Maintainers`, built on Lauren Tan's `pstack`, Cursor's `cursor-team-kit` and `thermos`, Christian Bager Bach Houmann's `t3-pstack` (incorporating Michael Denyer's `pstack-claude` and Sergey Chilingaryan's `jutsu`), and selected skills from `t3dotgg/tstack`. Clearly distinguish upstream capabilities from PES-specific contributions (`config/policy.md`, serial/no-merge/no-fallback overlays, `tstack` bundle, `sync-upstream.mjs`, `validate-pes.mjs`, `uninstall`/rollback hardening).
-- **Manifests (`.claude-plugin/marketplace.json`, `plugins/pes/.{claude,codex,antigravity}-plugin/plugin.json`)**: Identify `PES Maintainers` as distribution maintainers, use accurate derivative descriptions, and point `composerIcon`/`logo` to `assets/pstack-icon.png`.
-- **Licenses & Notices (`THIRD_PARTY_NOTICES.md`, `plugins/pes/THIRD_PARTY_NOTICES.md`, `plugins/pes/LICENSE-tstack`, `plugins/pes/skills/pes-mode/references/licenses/*`)**:
-  - Verified `LICENSE`, `LICENSE-cursor-team-kit`, `LICENSE-thermos`, and `vendor/tstack/LICENSE` byte-for-byte against pinned upstream checkouts (`chhoumann/t3-pstack@a3647e53ad32e4139d4a26ecaba31624118889af` and `t3dotgg/tstack@11e37a74d0a6868c121cd0910ab2b3bd9873b92a`).
-  - Added `LICENSE-tstack` to `plugins/pes/` and `plugins/pes/skills/pes-mode/references/licenses/`, restored `references/licenses/LICENSE`, preserved upstream `NOTICE.md` / `NOTICE-skills.md` details (including `pstack-claude` PRs `#95`, `#97`, `#153`, `#271`, `#277` and `sergchil/jutsu`), and explicitly attributed inherited icon assets (`icon.png`, `pstack-icon.png`, `pstack-icon.prompt.txt`).
-- **Upstream URLs & Headers (`pes-help/SKILL.md`, `verdicts.test.ts`, `pstack-icon.prompt.txt`)**: Restored original upstream URLs and attribution comments.
-- **Sync & Automated Validation (`tools/sync-upstream.mjs`, `tools/validate-pes.mjs`, `tools/test-hardening.mjs`)**:
-  - Updated `tools/sync-upstream.mjs` to protect upstream URLs, attribution headers, and license files during sync, and to copy `LICENSE-tstack` and clean manifests/notices deterministically.
-  - Extended `tools/validate-pes.mjs` to verify license byte parity, required provenance entries, absence of corrupted attribution/URLs, manifest asset/agent/hook paths, and local markdown links.
-  - Added regression tests in `tools/test-hardening.mjs` covering `sync-upstream.mjs` attribution preservation and `validate-pes.mjs` failure detection.
+   # 5. Kiro
+   KIRO_DIR="${KIRO_HOME:-$HOME/.kiro}"
+   restore_file_or_link "$BACKUP_DIR/kiro/pes" "$KIRO_DIR/pes"
+   restore_file_or_link "$BACKUP_DIR/kiro/hooks/pes.json" "$KIRO_DIR/hooks/pes.json"
+   for link in "$BACKUP_DIR/kiro/skills"/*; do
+     [ -L "$link" ] && restore_file_or_link "$link" "$KIRO_DIR/skills/$(basename "$link")"
+   done
 
-### Audit Verification
+   # 6. OpenCode
+   OC_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
+   restore_file_or_link "$BACKUP_DIR/opencode/AGENTS.md" "$OC_DIR/AGENTS.md"
+   for skill in pes-mode file-pr leaving-pr-comments babysit-pr; do
+     restore_file_or_link "$BACKUP_DIR/opencode/skills/$skill" "$OC_DIR/skills/$skill"
+   done
 
-- `node tools/validate-pes.mjs`: **PASSED** (`PES validation PASSED: 70 skills, version 0.1.0, zero stale identifiers or broken links.`).
-- `node --test tools/test-hardening.mjs`: **10/10 PASSED** (`0` failed, `0` skipped).
-- Clean upstream sync re-run against pinned `t3-pstack` (`a3647e5`) and `tstack` (`11e37a7`) checkouts reproduced the corrected release files deterministically.
-- Global PES installation remained untouched.
+   # 7. Global Gemini rules
+   restore_file_or_link "$BACKUP_DIR/gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
+   ```
+   After restoring, verify the restored installation with `node tools/install.mjs doctor` from the matching commit checkout.

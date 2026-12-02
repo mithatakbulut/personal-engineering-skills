@@ -119,11 +119,15 @@ function extraFiles(path, record) {
   return [...files(path)].filter((file) => file !== INSTALL_RECORD && !listed.has(file));
 }
 
+const sameBytes = (a, b) => existsSync(a) && existsSync(b) && readFileSync(a).equals(readFileSync(b));
+// Every file the record owns must still hold the bytes the plugin ships, so a
+// corrupted skill file fails the doctor instead of passing because the
+// manifest and the hook happen to exist.
 const stale = (path, record, { version, skills, pluginRoot }) =>
   record.version !== version ||
-  !record.files.every((file) => existsSync(join(path, file))) ||
+  !record.files.every((file) => sameBytes(join(pluginRoot, file), join(path, file))) ||
   ![...skills.keys()].every((name) => existsSync(join(path, "skills", name, "SKILL.md"))) ||
-  !SESSION_START_FILES.every((file) => readFileSync(join(path, file)).equals(readFileSync(join(pluginRoot, file))));
+  !SESSION_START_FILES.every((file) => sameBytes(join(pluginRoot, file), join(path, file)));
 
 function copyState(path, context) {
   if (!lstatSync(path, { throwIfNoEntry: false })) return { kind: "missing" };
