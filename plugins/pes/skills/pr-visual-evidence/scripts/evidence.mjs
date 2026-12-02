@@ -594,8 +594,9 @@ export function renderSection(manifest, options = {}) {
     const isVideo = VIDEO_EXTENSIONS.has(extname(artifact.file || "").toLowerCase());
     if (isVideo) {
       lines.push(`### ${title}`, "");
+      lines.push(`<!-- pes-evidence:video:${artifact.id} -->`, "");
       if (urls?.get(artifact.id)) lines.push(ref, "");
-      else lines.push(`<!-- pes-evidence:video:${artifact.id} -->`, "", `![](${ref})`, "");
+      else lines.push(`![](${ref})`, "");
     } else {
       lines.push(`### ${title}`, "", `![${escapeAlt(artifact.alt)}](${ref})`, "");
     }
