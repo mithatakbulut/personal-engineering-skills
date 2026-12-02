@@ -10,7 +10,7 @@ Quick reference for **PES `0.1.0`** (`plugins/pes/` + `config/policy.md`).
 | **Codex** | `$pes:pes-mode`, `$pes:pes-setup`, `$pes:pes-help`, `$pes:interrogate`, `$pes:arena`, `$pes:swarm` | `$pes:file-pr`, `$pes:leaving-pr-comments`, `$pes:babysit-pr` |
 | **OpenCode** | Pass explicit absolute paths to `plugins/pes/skills/<name>/SKILL.md` or `pes-mode/worker.md` in `delegate_task` briefs | `file-pr`, `leaving-pr-comments`, `babysit-pr` (when linked in `~/.config/opencode/skills/`) |
 
-*(Note: `pes-mode` routes internally to 70 bundled skills including `architect`, `tdd`, `how`, `why`, `blast-radius`, `create-verification-skill`, `maintain-verification-skill`, `thermo-nuclear-review`, and 24 `principle-*` leaves.)*
+*(Note: `pes-mode` routes internally to 71 bundled skills including `architect`, `tdd`, `how`, `why`, `blast-radius`, `create-verification-skill`, `maintain-verification-skill`, `pr-visual-evidence`, `thermo-nuclear-review`, and 24 `principle-*` leaves.)*
 
 ## 2. Default Engineering Workflow (Automatic Activation)
 
@@ -46,6 +46,7 @@ PES (`pes:pes-mode`) is the **default engineering workflow** for hosts where the
 
 - In a new or unverified repository, ask the coordinator to run `/pes:create-verification-skill` (or read `plugins/pes/skills/create-verification-skill/SKILL.md`).
 - When the app's behavior or feature map drifts, run `/pes:maintain-verification-skill`.
+- When a PR changes a user-visible surface, `pes-mode` uses `pr-visual-evidence` (`plugins/pes/skills/pr-visual-evidence/SKILL.md`) to capture a baseline before implementation, capture the candidate on the same flow, and publish the evidence into the PR. It needs `gh` 2.99 or newer for `--attach`; without it, the text portion is published with an explicit limitation.
 
 ## 6. Invoking Independent Review
 

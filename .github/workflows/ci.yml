@@ -39,6 +39,8 @@ jobs:
         run: node --test tools/test-hardening.mjs
       - name: Model-sheet save, revert, and lock recovery
         run: node --test plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs
+      - name: PR visual evidence regression tests
+        run: node --test plugins/pes/skills/pr-visual-evidence/scripts/evidence.test.mjs
 
   upstream:
     name: Genuine pinned upstream regeneration

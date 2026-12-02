@@ -34,3 +34,10 @@ Applies on top of `plugins/pes` (`pes-mode` + bundled `file-pr`, `leaving-pr-com
 ## 5. OpenCode & Cross-Harness Skill Loading
 
 - OpenCode (`opencode`) is not managed by `tools/install.mjs` plugin registries. Always pass explicit absolute paths to any `SKILL.md` or `worker.md` in the `delegate_task` brief when targeting OpenCode.
+
+## 5. PR Evidence
+
+- A PR that changes a user-visible surface carries real before/after screenshots, a short recording, terminal or API output, or benchmark results in `## Visual Evidence` or `## Evidence`, placed before `## Verification`.
+- Capture the baseline before implementation, keep it tied to the base SHA, and associate the candidate with the exact verified head SHA. Recapture when later commits change verified behavior.
+- Publish through GitHub's native attachment store with `gh` 2.99 or newer. Never commit media to the application repository or invent an attachment URL. When native upload is unavailable, publish the text evidence and state the limitation.
+- Functional checks and evidence publication are separate results. A screenshot is not a PASS for authentication, data integrity, or side effects.
