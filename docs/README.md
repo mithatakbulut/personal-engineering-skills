@@ -15,6 +15,8 @@ state at its own date and is not an instruction for today.
 | [architecture.md](architecture.md) | Layout, ownership boundaries, installer design |
 | [agent-profiles.md](agent-profiles.md) | Roles, models, serial execution, delegation rules |
 | [issue-to-pr.md](issue-to-pr.md) | Issue-to-PR workflow and evidence |
+| [ci.md](ci.md) | Change-aware CI suites, fail-closed merge gate, local verification, and push guidance |
+| [ci-cost-report.md](ci-cost-report.md) | Measured CI baseline, optimized execution paths, and projected savings |
 | [custom-skills.md](custom-skills.md) | Local skill extension rules |
 | [field-evaluation.md](field-evaluation.md) | Controlled field evaluation after MVP |
 | [benchmark.md](benchmark.md) | Authentication benchmark plan (not run in this pass) |
