@@ -48,6 +48,30 @@ function create(lock) {
   }
 }
 
+// Only one process may reclaim a stale lock. The guard is a separate
+// exclusive file; a live guard is never removed by age.
+function claimReclaim(lock) {
+  const guard = `${lock}.reclaim`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      create(guard);
+      return true;
+    } catch (err) {
+      if (err?.code !== "EEXIST") throw err;
+      const info = owner(guard);
+      if (!stale(info)) return false;
+      try {
+        rmSync(guard, { force: true });
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+const sameOwner = (a, b) => a.validPid === b.validPid && a.pid === b.pid && a.at === b.at;
+
 // Acquire `dir/name` and return an idempotent release. A stale lock is moved
 // aside before creation, so two recoveries cannot both win the rename.
 export function acquireLock(dir, name) {
@@ -60,22 +84,66 @@ export function acquireLock(dir, name) {
       if (err?.code !== "EEXIST") throw err;
       const info = owner(lock);
       if (stale(info)) {
-        const aside = `${lock}.stale-${process.pid}-${randomUUID()}`;
-        try {
-          renameSync(lock, aside);
-        } catch (moveError) {
-          if (moveError?.code === "ENOENT") continue;
-          throw moveError;
+        if (!claimReclaim(lock)) {
+          if (attempt >= LOCK_TRIES) {
+            const holder = info.validPid ? `pid ${info.pid}` : "another process";
+            throw new Error(`${lock} is held by ${holder}, so another PES operation is running; rerun when it finishes`);
+          }
+          sleep(LOCK_WAIT_MS);
+          continue;
         }
+        const guard = `${lock}.reclaim`;
         try {
-          create(lock);
-        } catch (createError) {
+          // Re-read under the guard; a live owner that appeared after our first
+          // read is never moved aside.
+          const again = owner(lock);
+          if (!stale(again)) {
+            if (attempt >= LOCK_TRIES) {
+              const holder = again.validPid ? `pid ${again.pid}` : "another process";
+              throw new Error(`${lock} is held by ${holder}, so another PES operation is running; rerun when it finishes`);
+            }
+            sleep(LOCK_WAIT_MS);
+            continue;
+          }
+          const aside = `${lock}.stale-${process.pid}-${randomUUID()}`;
+          try {
+            renameSync(lock, aside);
+          } catch (moveError) {
+            if (moveError?.code === "ENOENT") continue;
+            throw moveError;
+          }
+          // If the path changed under us, the renamed entry is not the stale
+          // owner we inspected. Put it back and retry instead of deleting a
+          // live lock.
+          if (!sameOwner(owner(aside), again)) {
+            try {
+              renameSync(aside, lock);
+            } catch {
+              // A new owner is already at the path; leave the aside entry for
+              // inspection rather than overwriting it.
+            }
+            continue;
+          }
+          try {
+            create(lock);
+          } catch (createError) {
+            try {
+              renameSync(aside, lock);
+            } catch {
+              // See above.
+            }
+            if (createError?.code === "EEXIST") continue;
+            throw createError;
+          }
           rmSync(aside, { force: true });
-          if (createError?.code === "EEXIST") continue;
-          throw createError;
+          break;
+        } finally {
+          try {
+            if (JSON.parse(readFileSync(guard, "utf8")).pid === process.pid) rmSync(guard, { force: true });
+          } catch {
+            // Guard already removed.
+          }
         }
-        rmSync(aside, { force: true });
-        break;
       }
       if (attempt >= LOCK_TRIES) {
         const holder = info.validPid ? `pid ${info.pid}` : "another process";

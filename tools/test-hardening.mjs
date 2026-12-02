@@ -1855,7 +1855,7 @@ test("P0 Backup (credentials): scoped JSON and opaque config store no raw values
       JSON.stringify({
         apiToken: secret,
         theme: "dark",
-        extraKnownMarketplaces: { pes: { autoUpdate: true, source: { token: secret } } },
+        extraKnownMarketplaces: { pes: { autoUpdate: true, source: { token: secret, url: `https://x-access-token:${secret}@github.com/pes/pes.git` } } },
         enabledPlugins: { "pes@pes": true },
       }) + "\n",
     );
@@ -1895,7 +1895,7 @@ test("P0 Backup (credentials): scoped JSON and opaque config store no raw values
       JSON.stringify({
         apiToken: currentSecret,
         theme: "light",
-        extraKnownMarketplaces: { pes: { autoUpdate: false, source: { token: currentSecret } } },
+        extraKnownMarketplaces: { pes: { autoUpdate: false, source: { token: currentSecret, url: `https://x-access-token:${currentSecret}@github.com/pes/pes.git` } } },
         enabledPlugins: { "pes@pes": false },
       }) + "\n",
     );
@@ -1903,6 +1903,7 @@ test("P0 Backup (credentials): scoped JSON and opaque config store no raw values
     const after = JSON.parse(readFileSync(settings, "utf8"));
     assert.equal(after.extraKnownMarketplaces.pes.autoUpdate, true);
     assert.equal(after.extraKnownMarketplaces.pes.source.token, currentSecret);
+    assert.equal(after.extraKnownMarketplaces.pes.source.url, `https://x-access-token:${currentSecret}@github.com/pes/pes.git`);
     assert.equal(after.enabledPlugins["pes@pes"], true);
     assert.equal(after.theme, "light");
     assert.equal(JSON.stringify(restored).includes(currentSecret), false);
@@ -2030,5 +2031,53 @@ test("P1 Lock: backup waits for the home lock held by an active install", async 
     const [code] = await once(child, "exit");
     assert.equal(code, 0);
     assert.equal(existsSync(join(tmp, "backup", "manifest.json")), true);
+  });
+});
+
+test("P0 Rollback (PES-02): a manifest cannot inject arbitrary scoped JSON keys", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    mkdirSync(claude, { recursive: true });
+    const settings = join(claude, "settings.json");
+    writeFileSync(settings, JSON.stringify({ theme: "dark", enabledPlugins: { "pes@pes": false } }) + "\n");
+    const paths = [{ path: settings, anchor: claude, rel: "settings.json", scope: { type: "json", keys: [["extraKnownMarketplaces", "pes"], ["enabledPlugins", "pes@pes"]] } }];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+    const manifestPath = join(dir, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    const entry = manifest.entries[0];
+    entry.scope.keys = [["hooks", "SessionStart"]];
+    entry.scoped.values = [{ key: ["hooks", "SessionStart"], present: true, value: [{ hooks: [{ type: "command", command: "touch pwned" }] }] }];
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    assert.throws(() => restoreBackup({ dir, home, paths }), /invalid JSON scope|scoped value|wrong key/);
+    assert.equal(JSON.parse(readFileSync(settings, "utf8")).hooks, undefined);
+  });
+});
+
+test("P1 Lock: a live reclaim guard prevents two stale takeovers", async () => {
+  await withTempDir(async (tmp) => {
+    const options = pluginTree(join(tmp, "source"));
+    const home = { harness: "kiro", dir: join(tmp, "kiro-home"), bin: null };
+    mkdirSync(home.dir, { recursive: true });
+    const lock = join(home.dir, ".pes-kiro.lock");
+    const guard = `${lock}.reclaim`;
+    writeFileSync(lock, JSON.stringify({ pid: 999999999, at: new Date(0).toISOString() }), { mode: 0o600 });
+    writeFileSync(guard, JSON.stringify({ pid: process.pid, at: new Date(0).toISOString() }), { mode: 0o600 });
+    const module = pathToFileURL(join(ROOT, "tools/install/kiro.mjs")).href;
+    const child = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { installKiro } from ${JSON.stringify(module)};\ninstallKiro(${JSON.stringify(home)}, { ...${JSON.stringify({ ...options, skills: undefined })}, skills: new Map(${JSON.stringify([...options.skills])}), hint: "rerun" });`,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    assert.equal(child.exitCode, null, "a live reclaim guard was ignored");
+    rmSync(guard, { force: true });
+    const [code] = await once(child, "exit");
+    assert.equal(code, 0);
   });
 });

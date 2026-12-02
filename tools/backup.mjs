@@ -104,6 +104,11 @@ const CLAUDE_SETTINGS_KEYS = [
 ];
 const CLAUDE_INSTALLED_KEYS = [["plugins", "pes@pes"]];
 const CLAUDE_MARKETPLACES_KEYS = [["pes"]];
+const KNOWN_SCOPES = {
+  "settings.json": CLAUDE_SETTINGS_KEYS,
+  "plugins/installed_plugins.json": CLAUDE_INSTALLED_KEYS,
+  "plugins/known_marketplaces.json": CLAUDE_MARKETPLACES_KEYS,
+};
 
 // Every path a PES update can touch, with `tree` marking a directory PES owns
 // outright. `anchor` is the configured home the path lives under; restore
@@ -217,14 +222,20 @@ function equalState(a, b) {
 
 const REDACTED = "$pesRedacted";
 const SECRET_KEY = /(?:token|secret|password|passwd|api[-_]?key|credential|authorization|cookie|private[-_]?key)/i;
+// A secret can be the value, not just the key: URL userinfo and common token
+// prefixes are redacted too, so an edited source URL cannot persist a token.
+const SECRET_VALUE = /\/\/[^/\s@]+:[^/\s@]+@|\b(?:sk|pk|ghp|gho|ghu|ghs|ghr|github_pat|xox[baprs]|AKIA)[-_A-Za-z0-9]{8,}/;
+const DANGEROUS_PARTS = new Set(["__proto__", "constructor", "prototype"]);
 
-// A value safe to store: credential-shaped keys become a marker, so a restore
-// leaves the current secret untouched instead of persisting it in a backup.
+// A value safe to store: credential-shaped keys and values become a marker,
+// so a restore leaves the current secret untouched instead of persisting it.
 function sanitizeScoped(value) {
+  if (typeof value === "string") return SECRET_VALUE.test(value) ? { [REDACTED]: true } : value;
   if (Array.isArray(value)) return value.map(sanitizeScoped);
   if (value === null || typeof value !== "object") return value;
   const out = {};
   for (const [key, child] of Object.entries(value)) {
+    if (DANGEROUS_PARTS.has(key)) continue;
     out[key] = SECRET_KEY.test(key) ? { [REDACTED]: true } : sanitizeScoped(child);
   }
   return out;
@@ -267,21 +278,26 @@ function mergeScoped(current, value) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return clone(value);
   const base = current !== null && typeof current === "object" && !Array.isArray(current) ? current : {};
   const out = {};
-  for (const [key, child] of Object.entries(value)) out[key] = mergeScoped(base[key], child);
+  for (const [key, child] of Object.entries(value)) {
+    if (DANGEROUS_PARTS.has(key)) continue;
+    out[key] = mergeScoped(base[key], child);
+  }
   for (const [key, child] of Object.entries(base)) {
-    if (!Object.hasOwn(out, key) && SECRET_KEY.test(key)) out[key] = child;
+    if (!DANGEROUS_PARTS.has(key) && !Object.hasOwn(out, key) && SECRET_KEY.test(key)) out[key] = child;
   }
   return out;
 }
 
-function applyScopedKeys(data, values) {
-  for (const { key, present, value } of values) {
+function applyScopedKeys(data, values, keys) {
+  for (const [index, { present, value }] of values.entries()) {
+    const key = keys[index];
     let node = data;
     for (const part of key.slice(0, -1)) {
       if (node[part] === null || typeof node[part] !== "object" || Array.isArray(node[part])) node[part] = {};
       node = node[part];
     }
     const leaf = key[key.length - 1];
+    if (DANGEROUS_PARTS.has(leaf)) throw new Error(`unsafe JSON key ${leaf}`);
     if (present) node[leaf] = mergeScoped(node[leaf], value);
     else delete node[leaf];
   }
@@ -392,7 +408,19 @@ export function validateManifest(manifest, { allowed } = {}) {
     if (seen.has(entry.path)) throw new Error(`${label}: duplicate path`);
     seen.add(entry.path);
     if (entry.scope !== undefined && !["json", "opaque"].includes(entry.scope?.type)) throw new Error(`${label}: invalid scope`);
-    if (entry.scope?.type === "json" && !Array.isArray(entry.scope.keys)) throw new Error(`${label}: invalid JSON scope`);
+    const rel = entry.rel.split(sep).join("/");
+    if (entry.scope?.type === "json") {
+      const expected = KNOWN_SCOPES[rel];
+      if (!expected || JSON.stringify(entry.scope.keys) !== JSON.stringify(expected)) throw new Error(`${label}: invalid JSON scope for ${rel}`);
+      const values = entry.scoped?.values;
+      if (!Array.isArray(values) || values.length !== expected.length) throw new Error(`${label}: scoped values do not match the scope`);
+      values.forEach((value, index) => {
+        if (!Array.isArray(value?.key) || JSON.stringify(value.key) !== JSON.stringify(expected[index])) throw new Error(`${label}: scoped value ${index} has the wrong key`);
+        if (value.key.some((part) => typeof part !== "string" || DANGEROUS_PARTS.has(part))) throw new Error(`${label}: unsafe scoped key`);
+        if (typeof value.present !== "boolean") throw new Error(`${label}: scoped value ${index} has no presence`);
+      });
+    }
+    if (entry.scope?.type === "opaque" && rel !== "config.toml") throw new Error(`${label}: invalid opaque scope for ${rel}`);
     validateState(label, entry.state);
     if (allowed && !allowed.has(resolve(entry.path))) throw new Error(`${label}: not a managed PES path in this installation`);
   }
@@ -773,7 +801,7 @@ function restoreJsonScope(entry, dryRun) {
     // The installer created the settings file for PES keys and it has since
     // been removed; recreate only the keys PES owned.
     const data = {};
-    applyScopedKeys(data, entry.scoped.values);
+    applyScopedKeys(data, entry.scoped.values, entry.scope.keys);
     mkdirSync(dirname(contained), { recursive: true });
     const temp = `${contained}.pes-restore.${process.pid}.${randomUUID()}.tmp`;
     writeFileSync(temp, JSON.stringify(data, null, 2) + "\n", { flag: "wx" });
@@ -803,7 +831,7 @@ function restoreJsonScope(entry, dryRun) {
   } catch {
     throw new Error(`${entry.path} is not valid JSON; left unchanged`);
   }
-  applyScopedKeys(data, entry.scoped.values);
+  applyScopedKeys(data, entry.scoped.values, entry.scope.keys);
   // A file the installer created only for PES keys goes away when those keys
   // are all absent again, and no user key would be left behind.
   if (entry.state.kind === "absent" && !stat.isSymbolicLink() && Object.keys(data).length === 0) {
