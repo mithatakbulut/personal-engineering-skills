@@ -1,6 +1,6 @@
 # PES MVP validation report
 
-**Version `0.1.0` · active report · candidate `690427a` (code)**
+**Version `0.1.0` · active report · candidate `7d8d4d3` (code)**
 **Base:** `1c268fca935e63306dfbbaa77a94c51188765b15` (`main`)
 **Scope:** MVP safety hardening, installer identity, policy consistency,
 distribution simplification, tests/CI, and documentation. No merge, release,
@@ -17,11 +17,11 @@ installation was not touched.
 | Item | Value |
 |---|---|
 | Baseline SHA | `1c268fca935e63306dfbbaa77a94c51188765b15` |
-| Code candidate | `690427a5b986af5ae7092e09b3b548015f747229` |
+| Code candidate | `7d8d4d3f08167c3f48da118364563874777aad91` |
 | Version | `0.1.0` (unchanged; see §7) |
 | Baseline local checks | validator PASS, hardening 30/30 PASS |
-| Final local checks | validator PASS, hardening 56/56 PASS, sheet 3/3 PASS, statechart 403/491 PASS (88 skipped without Java/Lean/TLA+), watch-pr 106/106 PASS, pinned upstream PASS |
-| CI | `.github/workflows/ci.yml`; exact run link in the PR |
+| Final local checks | validator PASS, hardening 59/59 PASS, sheet 3/3 PASS, statechart 403/491 PASS (88 skipped without Java/Lean/TLA+), watch-pr 106/106 PASS, pinned upstream PASS |
+| CI | [run 46965485243](https://github.com/mithatakbulut/personal-engineering-skills/actions/runs/46965485243) on `7d8d4d3`; jobs: distribution 3×, upstream, statechart, watch-pr, Windows |
 
 No user data, provider credential, real model sheet, or global installation was
 read or written. All tests run in disposable temporary directories.
@@ -91,7 +91,7 @@ All commands ran on the candidate tree unless noted.
 | Command | Result |
 |---|---|
 | `node tools/validate-pes.mjs` | PASS: 70 skills, version 0.1.0, zero stale identifiers or broken links |
-| `node --test tools/test-hardening.mjs` | PASS: 56/56, 0 fail, 0 skipped |
+| `node --test tools/test-hardening.mjs` | PASS: 59/59, 0 fail, 0 skipped |
 | `node --test plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs` | PASS: 3/3 |
 | `npm ci --prefix tests/statechart && node --disable-warning=ExperimentalWarning --test tests/statechart/*.test.ts` | PASS: 403/491, 0 fail, 88 skipped (Java/Lean/TLA+ unavailable) |
 | `bun install --frozen-lockfile && bun test watch-pr` (Bun 1.4.5) | PASS: 106/106 |
@@ -129,25 +129,41 @@ here and is marked unverified in the capability matrix.
 
 ## 6. Independent review
 
-A fresh read-only reviewer examined the actual diff `1c268fc..690427a`,
-re-ran the load-bearing reproductions, and reported no unresolved confirmed
-P0/P1. Findings and dispositions are recorded in the pull request review; this
-section is updated if the review finds anything that changes the candidate.
+Two independent read-only reviews examined the actual diff.
+
+1. The first review (`1c268fc..690427a`) found one confirmed P0: a scoped JSON
+   restore did not revalidate the recorded anchor, so replacing `~/.claude`
+   with a symlink to an outside directory could rewrite the outside
+   `settings.json` and report `EXACT_RESTORED`. Reproduced against the exported
+   API. It also flagged the allowlist being discovery-bound (CLI always passes
+   discovery) and a PID-only temp name.
+2. The fix calls `containedPath(entry)` before either branch of
+   `restoreJsonScope`, preflights every non-scoped target before reading it,
+   uses a UUID in temp names, and adds a settings-only anchor-symlink
+   regression that fails on the old code. The second review reproduced the
+   original scenario, the absent-settings branch, and an intermediate-directory
+   symlink against the new commit: all fail closed, outside bytes are
+   unchanged, and it returned `APPROVE` with validator + 59/59 hardening +
+   3/3 sheet passing.
+
+No unresolved confirmed P0/P1 remains. A moved dotfiles symlink created after
+the backup now reports `FAILED` rather than silently following it; that is the
+intended containment policy.
 
 ## 7. Readiness
 
 | Criterion | Status | Basis |
 |---|---|---|
-| `CODE_COMPLETE` | YES | All in-scope findings fixed or dispositioned above |
+| `CODE_COMPLETE` | YES | All in-scope findings fixed or dispositioned above; two reviews closed |
 | `INSTALLER_SAFE` | YES | Actual-module drift, repair, and uninstall regressions pass |
 | `ROLLBACK_SAFE` | YES | Containment, preservation, corruption, and status regressions pass |
 | `DISTRIBUTION_SIMPLIFIED` | YES | 82.6% smaller shipped tree; measured, not cosmetic |
 | `UPSTREAM_REGENERATION_VERIFIED` | YES | Two pinned regenerations + clean managed diff |
-| `POLICY_CONSISTENT` | YES | Static consistency checks; not a compliance claim |
+| `POLICY_CONSISTENT` | YES | Static consistency checks; not an enforcement claim |
 | `MODEL_CONFIGURATION_VERIFIED` | YES | Grammar/catalog/save/revert/lock tests; live selection unverified |
 | `PROVIDER_RUNTIME_VERIFIED` | UNVERIFIED | No live provider smoke in this environment |
-| `SECURITY_REVIEW_COMPLETE` | YES | Independent review plus negative tests |
-| `CI_VERIFIED` | Pending | Exact run link added after the PR push |
+| `SECURITY_REVIEW_COMPLETE` | YES | Two independent reviews plus negative tests |
+| `CI_VERIFIED` | YES | Run `46965485243` on `7d8d4d3`: all jobs succeeded |
 | `MVP_READY` | YES (operational scope) | All deterministic gates above; live provider smoke explicitly unverified |
 | `GLOBAL_UPDATE_READY` | PARTIAL | Safe lifecycle and CI; owner approval still required |
 | `GLOBAL_INSTALLATION_UNCHANGED` | YES | No global path was read or written; all work isolated |
