@@ -58,12 +58,12 @@ function* walkTree(dir, prefix = "") {
     const rel = join(prefix, entry.name);
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      yield { rel, kind: "dir" };
+      yield { rel, kind: "dir", mode: lstatSync(full).mode & 0o777 };
       yield* walkTree(full, rel);
     } else if (entry.isSymbolicLink()) {
       yield { rel, kind: "symlink", target: readlinkSync(full) };
     } else if (entry.isFile()) {
-      yield { rel, kind: "file", hash: sha256(readFileSync(full)) };
+      yield { rel, kind: "file", hash: sha256(readFileSync(full)), mode: lstatSync(full).mode & 0o777 };
     } else {
       yield { rel, kind: "other" };
     }
@@ -78,12 +78,12 @@ function snapshot(path) {
   const entries = [];
   let files = new Set();
   if (stat.isDirectory()) {
-    entries.push({ rel: ".", kind: "dir" }, ...walkTree(path));
+    entries.push({ rel: ".", kind: "dir", mode: stat.mode & 0o777 }, ...walkTree(path));
     files = new Set(entries.filter((entry) => entry.kind === "file" || entry.kind === "symlink").map((entry) => entry.rel));
   } else if (stat.isSymbolicLink()) {
     entries.push({ rel: ".", kind: "symlink", target: readlinkSync(path) });
   } else if (stat.isFile()) {
-    entries.push({ rel: ".", kind: "file", hash: sha256(readFileSync(path)) });
+    entries.push({ rel: ".", kind: "file", hash: sha256(readFileSync(path)), mode: stat.mode & 0o777 });
   } else {
     entries.push({ rel: ".", kind: "other" });
   }

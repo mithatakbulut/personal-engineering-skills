@@ -120,6 +120,14 @@ export function transformText(text, relPath, version = VERSION) {
   // Installer local-checkout default + uninstall subcommand (PES-authored)
   if (relPath === "tools/install.mjs") {
     out = out.replace(
+      'import { discoverHomes } from "./install/homes.mjs";',
+      'import { discoverHomes } from "./install/homes.mjs";\nimport { withHomeLocksAsync } from "./install/lock.mjs";',
+    );
+    out = out.replace(
+      '      if (command !== "doctor") row.steps = await harness.install(target, context);',
+      '      if (command !== "doctor") {\n        row.steps = await withHomeLocksAsync([target], () => harness.install(target, context));\n      }',
+    );
+    out = out.replace(
       'const origin = npxOrigin(packageRoot) ?? HOME_REPO;',
       'const origin = npxOrigin(packageRoot) ?? (existsSync(join(packageRoot, "plugins", "pes")) ? packageRoot : HOME_REPO);',
     );
@@ -631,6 +639,7 @@ const REQUIRED_OVERLAYS = [
   ["plugins/pes/skills/babysit-pr/SKILL.md", "## Trust boundary"],
   ["plugins/pes/skills/pes-mode/playbooks/autopilot-stack.md", "narrowly scoped, explicit,"],
   ["tools/install.mjs", "await uninstallPes"],
+  ["tools/install.mjs", "withHomeLocksAsync"],
   ["tools/install/antigravity.mjs", "preserveLocalChanges(path, fresh, changes)"],
   ["tools/install/kiro.mjs", "changed while the installer ran"],
   ["tools/install/common.mjs", "rmSync(tmp, { force: true })"],

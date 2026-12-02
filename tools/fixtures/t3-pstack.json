@@ -358,7 +358,9 @@
     "",
     "  const origin = npxOrigin(packageRoot) ?? HOME_REPO;",
     "",
-    "  const report = { command, version: facts.version, source: source.arg, settings: { ...settings, checks: secretChecks }, homes: [] };"
+    "  const report = { command, version: facts.version, source: source.arg, settings: { ...settings, checks: secretChecks }, homes: [] };",
+    "import { discoverHomes } from \"./install/homes.mjs\";",
+    "      if (command !== \"doctor\") row.steps = await harness.install(target, context);"
   ],
   "tools/install/antigravity.mjs": [
     "// Antigravity: T3 starts each antigravity instance on Antigravity CLI 1.5.0 or",

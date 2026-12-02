@@ -19,6 +19,11 @@
 // redirect the restore outside the PES-managed tree. The CLI always binds the
 // manifest to the paths current discovery manages; direct module callers that
 // pass no discovery are still bounded by each entry's recorded anchor.
+//
+// Backup, restore, install, and uninstall take the same per-home PES lock, so
+// two PES commands for one home do not interleave. The lock is advisory: a
+// provider process that is already writing does not take it, so pause or close
+// the affected provider before a genuinely safe restore.
 import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
@@ -44,6 +49,8 @@ import { parseArgs } from "node:util";
 
 import { discoverHomes } from "./install/homes.mjs";
 import { sheetPath } from "./install/sheet.mjs";
+import { hooksFile } from "./install/kiro.mjs";
+import { withHomeLocks } from "./install/lock.mjs";
 import { INSTALL_RECORD } from "./plugin.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -103,8 +110,10 @@ const CLAUDE_MARKETPLACES_KEYS = [["pes"]];
 // revalidates it before writing. Shared files carry a `scope`: a JSON key set
 // PES owns, or `opaque` for provider state (Codex config.toml) whose native
 // owner cannot be safely rewritten field by field.
-export function pesPaths({ env, home, homes }) {
+export function pesPaths({ env, home, homes, pluginRoot }) {
   const targets = homes ?? discoverHomes({ env, home }).homes;
+  const plugin = resolve(pluginRoot ?? join(ROOT, "plugins", "pes"));
+  const shippedSkills = existsSync(join(plugin, "skills")) ? readdirSync(join(plugin, "skills"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) : [];
   const found = new Map();
   const add = (path, options = {}) =>
     found.set(resolve(path), {
@@ -120,6 +129,9 @@ export function pesPaths({ env, home, homes }) {
     } else if (target.harness === "kiro") {
       add(join(target.dir, "pes"), { tree: true, anchor: target.dir });
       add(join(target.dir, "hooks", "pes.json"), { anchor: target.dir });
+      // Every link this installation can create, present or absent. An absent
+      // link is what a failed first install leaves behind.
+      for (const name of shippedSkills) add(join(target.dir, "skills", name), { anchor: target.dir });
       for (const link of kiroSkillLinks(target.dir)) add(link, { anchor: target.dir });
     } else {
       add(join(target.dir, "plugins", "cache", "pes"), { tree: true, anchor: target.dir });
@@ -203,6 +215,23 @@ function equalState(a, b) {
   });
 }
 
+const REDACTED = "$pesRedacted";
+const SECRET_KEY = /(?:token|secret|password|passwd|api[-_]?key|credential|authorization|cookie|private[-_]?key)/i;
+
+// A value safe to store: credential-shaped keys become a marker, so a restore
+// leaves the current secret untouched instead of persisting it in a backup.
+function sanitizeScoped(value) {
+  if (Array.isArray(value)) return value.map(sanitizeScoped);
+  if (value === null || typeof value !== "object") return value;
+  const out = {};
+  for (const [key, child] of Object.entries(value)) {
+    out[key] = SECRET_KEY.test(key) ? { [REDACTED]: true } : sanitizeScoped(child);
+  }
+  return out;
+}
+
+const isRedacted = (value) => value !== null && typeof value === "object" && value[REDACTED] === true;
+
 // One scoped value: `{ present, value }` at a key path.
 function readScoped(text, keys) {
   let data;
@@ -217,7 +246,7 @@ function readScoped(text, keys) {
       if (node === null || typeof node !== "object" || !Object.hasOwn(node, part)) return { key, present: false };
       node = node[part];
     }
-    return { key, present: true, value: clone(node) };
+    return { key, present: true, value: sanitizeScoped(clone(node)) };
   });
   return { values };
 }
@@ -231,6 +260,20 @@ const sameScoped = (a, b) =>
     return JSON.stringify(entry.key) === JSON.stringify(other.key) && entry.present === other.present && (!entry.present || JSON.stringify(entry.value) === JSON.stringify(other.value));
   });
 
+// Restore a scoped value while leaving a credential the backup did not store
+// untouched. Non-secret keys follow the backup exactly.
+function mergeScoped(current, value) {
+  if (isRedacted(value)) return current;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return clone(value);
+  const base = current !== null && typeof current === "object" && !Array.isArray(current) ? current : {};
+  const out = {};
+  for (const [key, child] of Object.entries(value)) out[key] = mergeScoped(base[key], child);
+  for (const [key, child] of Object.entries(base)) {
+    if (!Object.hasOwn(out, key) && SECRET_KEY.test(key)) out[key] = child;
+  }
+  return out;
+}
+
 function applyScopedKeys(data, values) {
   for (const { key, present, value } of values) {
     let node = data;
@@ -239,7 +282,7 @@ function applyScopedKeys(data, values) {
       node = node[part];
     }
     const leaf = key[key.length - 1];
-    if (present) node[leaf] = clone(value);
+    if (present) node[leaf] = mergeScoped(node[leaf], value);
     else delete node[leaf];
   }
   return data;
@@ -272,6 +315,9 @@ function copyTree(source, payload) {
 }
 
 function copyEntry(entry, payload) {
+  // Scoped JSON keeps only allowed values in the manifest; opaque provider
+  // configuration keeps only its fingerprint. Neither raw file is copied.
+  if (entry.scope) return;
   const state = entry.state;
   if (state.kind === "file") {
     copyFileSync(entry.path, payload);
@@ -289,13 +335,9 @@ export function verifyBackup(dir, manifest = loadBackup(dir)) {
   manifest.entries.forEach((entry, index) => {
     const payload = join(dir, PAYLOAD, String(index));
     const { state } = entry;
-    if (entry.scope?.type === "json" || entry.scope?.type === "opaque") {
-      if (state.kind === "file") {
-        const bytes = readFileSync(payload, { throwIfNoEntry: false });
-        if (bytes === null || sha256(bytes) !== state.sha256) problems.push(`${entry.path}: payload is missing or corrupt`);
-      }
-      return;
-    }
+    // Scoped JSON and opaque provider configuration keep no payload. Their
+    // allowed values or fingerprint are in the manifest, not raw bytes.
+    if (entry.scope) return;
     if (state.kind === "file") {
       const bytes = readFileSync(payload, { throwIfNoEntry: false });
       if (bytes === null || sha256(bytes) !== state.sha256) problems.push(`${entry.path}: payload is missing or corrupt`);
@@ -358,8 +400,8 @@ export function validateManifest(manifest, { allowed } = {}) {
 
 // Record every managed path, including the ones that are absent today, and
 // copy the bytes of the ones that exist into a private directory.
-export function createBackup({ dir, env, home, homes, paths }) {
-  const targets = paths ?? pesPaths({ env, home, homes });
+function createBackupUnlocked({ dir, env, home, homes, paths, pluginRoot }) {
+  const targets = paths ?? pesPaths({ env, home, homes, pluginRoot });
   const existing = lstatSync(dir, { throwIfNoEntry: false });
   if (existing && (!existing.isDirectory() || readdirSync(dir).length > 0)) {
     throw new Error(`${dir} already exists and is not an empty directory; choose a new backup path`);
@@ -521,8 +563,8 @@ function containedPath(entry) {
 
 // All the paths a manifest may touch in this installation: the same discovery
 // the installer uses. A manifest edited to name /etc does not match.
-function allowedPaths({ env, home, homes, paths }) {
-  const current = paths ?? pesPaths({ env, home, homes });
+function allowedPaths({ env, home, homes, paths, pluginRoot }) {
+  const current = paths ?? pesPaths({ env, home, homes, pluginRoot });
   return new Set(current.map(({ path }) => resolve(path)));
 }
 
@@ -533,14 +575,45 @@ function restoreFile(source, path, mode) {
   if (mode !== undefined) chmodSync(path, mode);
 }
 
-// Single files whose name PES owns: the installer writes them, so a rollback
-// restores the backup over a difference. `pes-models.md` is PES's symlink, so a
-// regular file at that path is the user's and stays. Shared user state
-// (registration JSON, the model sheet) is never overwritten wholesale.
-const ownedSingle = (path, state) =>
-  path.endsWith(join("hooks", "pes.json")) ||
-  /[/\\]opencode[/\\]skills[/\\][^/\\]+$/.test(path) ||
-  (path.endsWith(`${sep}pes-models.md`) && state.kind === "symlink");
+const relKey = (entry) => entry.rel.split(sep).join("/");
+const linkTarget = (path) => resolve(dirname(path), readlinkSync(path));
+const sameReal = (a, b) => {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return resolve(a) === resolve(b);
+  }
+};
+
+// Whether the current entry at a single managed path is PES's own output. A
+// reserved filename is not evidence: a user hook, a foreign link, and a
+// regular model sheet all stay. Only the exact generated hook, the exact
+// installer-owned hook recorded by the Kiro copy, the expected sheet link, or
+// the expected skill link counts.
+function singlePathOwned(entry, current, { pluginRoot, env, home } = {}) {
+  if (current.kind === "absent") return true;
+  const rel = relKey(entry);
+  const target = join(entry.anchorReal ?? entry.anchor, entry.rel);
+  if (rel === "hooks/pes.json" && current.kind === "file") {
+    const root = join(entry.anchorReal ?? entry.anchor, "pes");
+    const record = recordFor(root);
+    if (record && [record.hooks].flat().filter(Boolean).includes(current.sha256)) return true;
+    try {
+      return readFileSync(target, "utf8") === hooksFile(root);
+    } catch {
+      return false;
+    }
+  }
+  if (rel === "pes-models.md" && current.kind === "symlink") {
+    return Boolean(env && home) && sameReal(linkTarget(target), sheetPath(env, home));
+  }
+  if ((rel.startsWith("opencode/skills/") || rel.startsWith("skills/")) && current.kind === "symlink") {
+    const name = rel.split("/").pop();
+    if (rel.startsWith("skills/")) return sameReal(linkTarget(target), join(entry.anchorReal ?? entry.anchor, "pes", "skills", name));
+    return Boolean(pluginRoot) && sameReal(linkTarget(target), join(pluginRoot, "skills", name));
+  }
+  return false;
+}
 
 // File-level removal for a tree that did not exist at backup time. Only files
 // the install record lists (with matching bytes), the record itself, or files
@@ -752,9 +825,9 @@ function restoreJsonScope(entry, dryRun) {
 
 // Put the managed paths back. Returns what it restored, removed, and left
 // alone, plus a truthful `status` and `incomplete` when a path still differs.
-export function restoreBackup({ dir, dryRun = false, pluginRoot, env, home, homes, paths }) {
+function restoreBackupUnlocked({ dir, dryRun = false, pluginRoot, env, home, homes, paths }) {
   const manifest = loadBackup(dir);
-  const allowed = env && home ? allowedPaths({ env, home, homes, paths }) : paths ? allowedPaths({ paths }) : undefined;
+  const allowed = env && home ? allowedPaths({ env, home, homes, paths, pluginRoot }) : paths ? allowedPaths({ paths, pluginRoot }) : undefined;
   validateManifest(manifest, { allowed });
   verifyBackup(dir, manifest);
   const restored = [];
@@ -797,7 +870,7 @@ export function restoreBackup({ dir, dryRun = false, pluginRoot, env, home, home
     if (equalState(current, state)) return;
     try {
       if (state.kind === "absent") {
-        if (!looksLikePes(target, current)) {
+        if (current.kind === "dir" ? !looksLikePes(target, current) : !singlePathOwned(entry, current, { pluginRoot, env, home })) {
           preserved.push({ path, reason: "created after the backup and not PES output" });
           return;
         }
@@ -832,7 +905,7 @@ export function restoreBackup({ dir, dryRun = false, pluginRoot, env, home, home
         preserved.push(...result.preserved.map((rel) => ({ path: join(path, rel), reason: "changed after the backup" })));
         return;
       }
-      if (current.kind !== "absent" && !ownedSingle(path, state)) {
+      if (current.kind !== "absent" && !singlePathOwned(entry, current, { pluginRoot, env, home })) {
         preserved.push({ path, reason: "shared user state that changed after the backup" });
         return;
       }
@@ -875,6 +948,18 @@ function entryMatches(entry) {
     return sameScoped(scoped, entry.scoped);
   }
   return equalState(current, entry.state);
+}
+
+// Serialize with install and uninstall for every discovered home. Explicit
+// `paths` without homes are direct module use and take no home lock.
+const lockHomes = ({ env, home, homes }) => homes ?? (env && home ? discoverHomes({ env, home }).homes : []);
+
+export function createBackup(args) {
+  return withHomeLocks(lockHomes(args), () => createBackupUnlocked(args));
+}
+
+export function restoreBackup(args) {
+  return withHomeLocks(lockHomes(args), () => restoreBackupUnlocked(args));
 }
 
 function render({ command, manifest, result }, home) {

@@ -7,6 +7,7 @@ import { dirname, join, resolve, sep } from "node:path";
 
 import { check, hasCli, PLUGIN_ID, readJson } from "./common.mjs";
 import { hooksFile } from "./antigravity.mjs";
+import { acquireHomeLocks } from "./lock.mjs";
 import { INSTALL_RECORD } from "../plugin.mjs";
 import { sheetPath } from "./sheet.mjs";
 
@@ -232,10 +233,19 @@ function uninstallAntigravity(target, steps, checks, pluginRoot) {
     const listed = new Set([...record.files, INSTALL_RECORD]);
     const preserved = [];
     for (const rel of walkFiles(p)) {
+      const full = join(p, rel);
+      const stat = lstatSync(full, { throwIfNoEntry: false });
+      if (!stat?.isFile() || stat.isSymbolicLink()) {
+        preserved.push(rel);
+        continue;
+      }
       if (!listed.has(rel)) {
         preserved.push(rel);
-      } else if (rel !== INSTALL_RECORD && sha256(readFileSync(join(p, rel))) !== record.hashes[rel]) {
-        preserved.push(rel);
+      } else if (rel !== INSTALL_RECORD) {
+        const sourceMode = pluginRoot ? lstatSync(join(pluginRoot, rel), { throwIfNoEntry: false })?.mode & 0o777 : undefined;
+        const expectedMode = record.modes?.[rel] ?? sourceMode;
+        const modeChanged = MODES && expectedMode !== undefined && (stat.mode & 0o777) !== expectedMode;
+        if (sha256(readFileSync(full)) !== record.hashes[rel] || modeChanged) preserved.push(rel);
       }
     }
     if (preserved.length === 0) {
@@ -266,9 +276,11 @@ function uninstallAntigravity(target, steps, checks, pluginRoot) {
         preserved.push(rel);
         continue;
       }
+      const sourceMode = lstatSync(src, { throwIfNoEntry: false })?.mode & 0o777;
+      const modeChanged = MODES && sourceMode !== undefined && (stat.mode & 0o777) !== sourceMode;
       const isSameAsSource = existsSync(src) && lstatSync(src).isFile() && readFileSync(dst).equals(readFileSync(src));
       const isGeneratedHooks = rel === "hooks.json" && readFileSync(dst, "utf8") === expectedHooks;
-      if (isSameAsSource || isGeneratedHooks) removable.push(rel);
+      if ((isSameAsSource && !modeChanged) || isGeneratedHooks) removable.push(rel);
       else preserved.push(rel);
     }
     if (preserved.length === 0 && removable.length > 0) {
@@ -288,7 +300,7 @@ function uninstallAntigravity(target, steps, checks, pluginRoot) {
   checks.push(check("uninstall", false, `${p} has no verified PES install record; preserved`, `inspect ${p} manually`, true));
 }
 
-export async function uninstallPes({ env, home, homes, settings, secretChecks, version, source, pluginRoot }) {
+async function uninstallPesUnlocked({ env, home, homes, settings, secretChecks, version, source, pluginRoot }) {
   const sheet = sheetPath(env, home);
   const rows = [];
 
@@ -382,4 +394,14 @@ export async function uninstallPes({ env, home, homes, settings, secretChecks, v
     failed,
     warnings,
   };
+}
+
+// Serialize uninstall with install, backup, and restore for the same homes.
+export async function uninstallPes(args) {
+  const release = acquireHomeLocks(args.homes);
+  try {
+    return await uninstallPesUnlocked(args);
+  } finally {
+    release();
+  }
 }

@@ -183,7 +183,7 @@ function copyFingerprint(dir) {
   for (const rel of [...files(dir)].sort()) {
     const full = join(dir, rel);
     const stat = lstatSync(full);
-    hash.update(rel + "\0" + (stat.isFile() ? sha256(readFileSync(full)) : "link") + "\0");
+    hash.update(rel + "\0" + (stat.isFile() ? `${sha256(readFileSync(full))}:${stat.mode & 0o777}` : "link") + "\0");
   }
   return hash.digest("hex");
 }
