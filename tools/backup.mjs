@@ -249,12 +249,13 @@ function restoreFile(source, path, mode) {
 }
 
 // Single files whose name PES owns: the installer writes them, so a rollback
-// restores the backup over a difference. Shared user state (registration JSON,
-// the model sheet) is never overwritten, because only the user edits it.
-const ownedSingle = (path) =>
+// restores the backup over a difference. `pes-models.md` is PES's symlink, so a
+// regular file at that path is the user's and stays. Shared user state
+// (registration JSON, the model sheet) is never overwritten.
+const ownedSingle = (path, state) =>
   path.endsWith(join("hooks", "pes.json")) ||
-  path.endsWith(`${sep}pes-models.md`) ||
-  /[/\\]opencode[/\\]skills[/\\][^/\\]+$/.test(path);
+  /[/\\]opencode[/\\]skills[/\\][^/\\]+$/.test(path) ||
+  (path.endsWith(`${sep}pes-models.md`) && state.kind === "symlink");
 
 // Whether the bytes now at a path came from the update rather than the user.
 // A missing path was removed by the update. An install record is exact
@@ -307,10 +308,15 @@ function restoreTree(path, state, current, payload, pluginRoot) {
   const record = recordFor(path);
   const before = new Map((state.entries ?? []).map((entry) => [entry.rel, entry]));
   const after = new Map((current.entries ?? []).map((entry) => [entry.rel, entry]));
+  // The install record describes what the update wrote, so it is never evidence
+  // about itself: a rollback restores the backed-up record, or removes the one
+  // the update added. Leaving either in place makes the next doctor read a
+  // healthy-looking record over restored files.
+  const installerOwned = (rel) => rel === INSTALL_RECORD;
   for (const [rel, entry] of before) {
     const now = after.get(rel);
     if (equalState(now ?? { kind: "absent" }, entry)) continue;
-    if (!writtenByUpdate(rel, now, record, pluginRoot)) {
+    if (!installerOwned(rel) && !writtenByUpdate(rel, now, record, pluginRoot)) {
       preserved.push(rel);
       continue;
     }
@@ -320,7 +326,7 @@ function restoreTree(path, state, current, payload, pluginRoot) {
   for (const [rel, entry] of after) {
     if (before.has(rel)) continue;
     // A link is never deleted: only the update's own files are.
-    if (entry.kind === "symlink" || !writtenByUpdate(rel, entry, record, pluginRoot)) {
+    if (entry.kind === "symlink" || (entry.kind !== "dir" && !installerOwned(rel) && !writtenByUpdate(rel, entry, record, pluginRoot))) {
       preserved.push(rel);
       continue;
     }
@@ -382,7 +388,7 @@ export function restoreBackup({ dir, dryRun = false, pluginRoot }) {
         preserved.push(...result.preserved.map((rel) => ({ path: join(path, rel), reason: "changed after the backup" })));
         return;
       }
-      if (current.kind !== "absent" && !ownedSingle(path)) {
+      if (current.kind !== "absent" && !ownedSingle(path, state)) {
         preserved.push({ path, reason: "shared user state that changed after the backup" });
         return;
       }

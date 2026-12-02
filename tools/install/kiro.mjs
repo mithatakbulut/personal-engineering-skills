@@ -153,8 +153,21 @@ const copyStep = ({ kind, record }, version) => {
 
 // A whole tree swapped in by rename, so a session never loads half a plugin
 // and files a release dropped do not linger.
+//
+// Everything the copy holds, so a write during the swap is noticed.
+function copyFingerprint(dir) {
+  const hash = createHash("sha256");
+  for (const rel of [...files(dir)].sort()) {
+    const full = join(dir, rel);
+    const stat = lstatSync(full);
+    hash.update(rel + "\0" + (stat.isFile() ? sha256(readFileSync(full)) : "link") + "\0");
+  }
+  return hash.digest("hex");
+}
+
 function replaceCopy(path, state, hooks, context) {
   if (state.kind === "current") return [];
+  const before = lstatSync(path, { throwIfNoEntry: false }) ? copyFingerprint(path) : undefined;
   const fresh = tempBeside(path);
   let old;
   try {
@@ -164,8 +177,8 @@ function replaceCopy(path, state, hooks, context) {
     old = lstatSync(path, { throwIfNoEntry: false }) ? tempBeside(path) : undefined;
     if (old) renameSync(path, old);
     // Checked again once moved aside, so nothing that landed at the path after
-    // copyState read it gets deleted.
-    if (old && theirs(copyState(old, context))) {
+    // copyState read it is deleted with the old tree.
+    if (old && copyFingerprint(old) !== before) {
       renameSync(old, path);
       old = undefined;
       throw new Error(`${path} changed while the installer ran, so the installer left it as it was`);

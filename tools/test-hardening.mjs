@@ -660,13 +660,15 @@ test("P1 Antigravity: an invalid install record fails explicitly and changes not
 
 // A child process that waits for the installer's temporary directory and then
 // writes into the live plugin directory, so the write lands inside the copy
-// window deterministically.
-function concurrentWriter(dir, target, body) {
+// window deterministically. It signals `ready` before it starts polling, and
+// the parent waits for that signal before it starts the install.
+function concurrentWriter(dir, target, body, ready) {
   const script = `
     const { readdirSync, writeFileSync, mkdirSync } = require("node:fs");
     const { join, dirname } = require("node:path");
-    const [dir, target, body] = process.argv.slice(1);
+    const [dir, target, body, ready] = process.argv.slice(1);
     const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    writeFileSync(ready, "ready");
     const deadline = Date.now() + 20000;
     while (Date.now() < deadline) {
       if (readdirSync(dir).some((name) => name.endsWith(".pes.tmp"))) break;
@@ -676,7 +678,15 @@ function concurrentWriter(dir, target, body) {
     mkdirSync(dirname(join(target, payload.path)), { recursive: true });
     writeFileSync(join(target, payload.path), payload.text);
   `;
-  return spawn(process.execPath, ["-e", script, dir, target, JSON.stringify(body)], { stdio: ["ignore", "pipe", "pipe"] });
+  return spawn(process.execPath, ["-e", script, dir, target, JSON.stringify(body), ready], { stdio: ["ignore", "pipe", "pipe"] });
+}
+
+function waitForWriter(ready) {
+  const deadline = Date.now() + 10000;
+  while (!existsSync(ready)) {
+    if (Date.now() > deadline) throw new Error("the concurrent writer never started");
+    sleep(5);
+  }
 }
 
 test("P1 Antigravity: a file created while the installer runs is preserved", async () => {
@@ -689,7 +699,9 @@ test("P1 Antigravity: a file created while the installer runs is preserved", asy
     // A new release, so the install has work to do and a copy window.
     options.version = "0.2.0";
     writeFileSync(join(options.pluginRoot, ".antigravity-plugin/plugin.json"), JSON.stringify({ version: "0.2.0" }));
-    const child = concurrentWriter(dirname(target), target, { path: "arrived-during-update.md", text: "written while copying\n" });
+    const ready = join(tmp, "writer-a.ready");
+    const child = concurrentWriter(dirname(target), target, { path: "arrived-during-update.md", text: "written while copying\n" }, ready);
+    waitForWriter(ready);
     const steps = installAntigravity(home, options);
     const [code] = await once(child, "exit");
     assert.equal(code, 0);
@@ -709,7 +721,9 @@ test("P1 Antigravity: a managed file changed while the installer runs is backed 
     // A new release, so the install has work to do and a copy window.
     options.version = "0.2.0";
     writeFileSync(join(options.pluginRoot, ".antigravity-plugin/plugin.json"), JSON.stringify({ version: "0.2.0" }));
-    const child = concurrentWriter(dirname(target), target, { path: "README.md", text: "edited during the update\n" });
+    const ready = join(tmp, "writer-b.ready");
+    const child = concurrentWriter(dirname(target), target, { path: "README.md", text: "edited during the update\n" }, ready);
+    waitForWriter(ready);
     const steps = installAntigravity(home, options);
     const [code] = await once(child, "exit");
     assert.equal(code, 0);
@@ -749,26 +763,90 @@ test("P1 Antigravity: a concurrent installer waits for the lock instead of racin
   });
 });
 
-test("P0 Rollback: a failed replacement leaves the previous installation intact", async () => {
+test("P1 Antigravity: doctor detects corruption in a legacy copy without a record", async () => {
   await withTempDir((tmp) => {
-    const options = pluginTree(join(tmp, "source"), { padding: 80 });
-    mkdirSync(options.pluginRoot, { recursive: true });
+    const options = pluginTree(join(tmp, "source"));
+    const home = { harness: "antigravity", dir: join(tmp, "profile") };
+    installAntigravity(home, options);
+    rmSync(join(home.dir, "config", "plugins", "pes", ".pes-install.json"));
+    assert.ok(doctorAntigravity(home, options).every(({ ok }) => ok));
+
+    writeFileSync(join(home.dir, "config", "plugins", "pes", "skills", "pes-mode", "SKILL.md"), "# corrupted\n");
+    const checks = doctorAntigravity(home, options);
+    assert.equal(checks.find(({ name }) => name === "installed").ok, false);
+    assert.equal(checks.find(({ name }) => name === "files").ok, false);
+  });
+});
+
+// A child process that waits for the installer to move the plugin directory
+// aside and then recreates the path, so the final rename must fail.
+function replacementRacer(target, ready) {
+  const script = `
+    const { existsSync, mkdirSync, writeFileSync } = require("node:fs");
+    const { join } = require("node:path");
+    const [target, ready] = process.argv.slice(1);
+    const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    writeFileSync(ready, "ready");
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      if (!existsSync(target)) {
+        mkdirSync(target);
+        writeFileSync(join(target, "racer.txt"), "occupied\\n");
+        break;
+      }
+      sleep(1);
+    }
+  `;
+  return spawn(process.execPath, ["-e", script, target, ready], { stdio: ["ignore", "pipe", "pipe"] });
+}
+
+test("P0 Rollback: a failed replacement keeps the previous installation and reports where", async () => {
+  await withTempDir(async (tmp) => {
+    const options = pluginTree(join(tmp, "source"), { padding: 200 });
     const home = { harness: "antigravity", dir: join(tmp, "profile") };
     installAntigravity(home, options);
     const target = join(home.dir, "config", "plugins", "pes");
     writeFileSync(join(target, "marker.txt"), "keep-me");
+    options.version = "0.2.0";
+    writeFileSync(join(options.pluginRoot, ".antigravity-plugin/plugin.json"), JSON.stringify({ version: "0.2.0" }));
 
-    // Read-only parent: both renames fail, nothing moves, nothing is lost.
-    const plugins = dirname(target);
-    chmodSync(plugins, 0o555);
+    const ready = join(tmp, "racer.ready");
+    const child = replacementRacer(target, ready);
+    waitForWriter(ready);
+    let error;
     try {
-      assert.throws(() => installAntigravity({ ...home, dir: join(tmp, "profile") }, { ...options, version: "0.2.0" }));
-    } finally {
-      chmodSync(plugins, 0o755);
+      installAntigravity(home, options);
+    } catch (err) {
+      error = err;
     }
-    assert.equal(readFileSync(join(target, "marker.txt"), "utf8"), "keep-me");
-    assert.deepEqual(readdirSync(plugins).filter((name) => name.includes(".pes.tmp")), []);
-    assert.deepEqual(readdirSync(plugins).filter((name) => name.includes(".lock")), []);
+    const [code] = await once(child, "exit");
+    assert.equal(code, 0);
+    assert.ok(error, "the install succeeded while another process occupied the path");
+    assert.match(error.message, /preserved at/);
+    assert.equal(readFileSync(join(target, "racer.txt"), "utf8"), "occupied\n");
+    const preserved = readdirSync(dirname(target)).filter((name) => name.includes(".pes.tmp"));
+    assert.equal(preserved.length, 1);
+    assert.equal(readFileSync(join(dirname(target), preserved[0], "marker.txt"), "utf8"), "keep-me");
+  });
+});
+
+test("P1 Kiro: a managed file edited during an update is preserved, not lost", async () => {
+  await withTempDir(async (tmp) => {
+    const options = pluginTree(join(tmp, "source"), { padding: 120 });
+    const home = { harness: "kiro", dir: join(tmp, "kiro-home"), bin: null };
+    installKiro(home, options);
+    const copy = join(home.dir, "pes", "skills", "pes-mode", "SKILL.md");
+    assert.ok(doctorKiro(home, options).every(({ ok }) => ok));
+
+    options.version = "0.2.0";
+    writeFileSync(join(options.pluginRoot, ".antigravity-plugin/plugin.json"), JSON.stringify({ version: "0.2.0" }));
+    const ready = join(tmp, "writer.ready");
+    const child = concurrentWriter(home.dir, join(home.dir, "pes"), { path: "skills/pes-mode/SKILL.md", text: "# edited during the update\n" }, ready);
+    waitForWriter(ready);
+    assert.throws(() => installKiro(home, options), /changed while the installer ran/);
+    const [code] = await once(child, "exit");
+    assert.equal(code, 0);
+    assert.equal(readFileSync(copy, "utf8"), "# edited during the update\n");
   });
 });
 
@@ -904,6 +982,9 @@ test("P1 Backup: restore undoes a failed update, removes what it added, and keep
     assert.equal(readFileSync(join(agyPlugin, "README.md"), "utf8"), "agy managed\n");
     assert.equal(existsSync(join(agyPlugin, "extra.md")), false);
     assert.equal(existsSync(join(codex, "plugins", "cache", "pes")), false);
+    const restoredRecord = JSON.parse(readFileSync(join(agyPlugin, ".pes-install.json"), "utf8"));
+    assert.equal(restoredRecord.version, "0.1.0");
+    assert.deepEqual(restoredRecord.files, ["README.md"]);
   });
 });
 

@@ -416,9 +416,24 @@ const stale = (path, record, { version, skills, pluginRoot }) =>
 `,
     );
     out = out.replace(
-      /function replaceCopy\(path, state, hooks, context\) \{[\s\S]*?\n\}/,
-      `function replaceCopy(path, state, hooks, context) {
+      /\/\/ A whole tree swapped in by rename[\s\S]*?function replaceCopy\(path, state, hooks, context\) \{[\s\S]*?\n\}/,
+      `// A whole tree swapped in by rename, so a session never loads half a plugin
+// and files a release dropped do not linger.
+//
+// Everything the copy holds, so a write during the swap is noticed.
+function copyFingerprint(dir) {
+  const hash = createHash("sha256");
+  for (const rel of [...files(dir)].sort()) {
+    const full = join(dir, rel);
+    const stat = lstatSync(full);
+    hash.update(rel + "\\0" + (stat.isFile() ? sha256(readFileSync(full)) : "link") + "\\0");
+  }
+  return hash.digest("hex");
+}
+
+function replaceCopy(path, state, hooks, context) {
   if (state.kind === "current") return [];
+  const before = lstatSync(path, { throwIfNoEntry: false }) ? copyFingerprint(path) : undefined;
   const fresh = tempBeside(path);
   let old;
   try {
@@ -428,8 +443,8 @@ const stale = (path, record, { version, skills, pluginRoot }) =>
     old = lstatSync(path, { throwIfNoEntry: false }) ? tempBeside(path) : undefined;
     if (old) renameSync(path, old);
     // Checked again once moved aside, so nothing that landed at the path after
-    // copyState read it gets deleted.
-    if (old && theirs(copyState(old, context))) {
+    // copyState read it is deleted with the old tree.
+    if (old && copyFingerprint(old) !== before) {
       renameSync(old, path);
       old = undefined;
       throw new Error(\`\${path} changed while the installer ran, so the installer left it as it was\`);
@@ -557,25 +572,30 @@ function main() {
 }
 
 // Text every regenerated tree must carry. An overlay that stops matching its
-// upstream input would otherwise silently drop a PES policy, so a sync fails
-// instead of writing a tree that is quietly missing one.
+// upstream input would otherwise silently drop a PES policy or installer fix,
+// so a sync fails instead of writing a tree that is quietly missing one.
 const REQUIRED_OVERLAYS = [
-  ["hooks/session-start-context.md", "Automatically activate `pes:pes-mode`"],
-  ["hooks/session-start-context.md", "matching playbook and leaf skills on demand"],
-  ["skills/pes-mode/SKILL.md", "No automatic model fallback by default"],
-  ["skills/pes-mode/SKILL.md", "mid-turn or to confirm terminal status and no pending child runs"],
-  ["skills/pes-setup/SKILL.md", "## Native side chat and quick edit"],
-  ["skills/arena/SKILL.md", "No automatic model fallback"],
-  ["skills/swarm/SKILL.md", "No automatic model fallback"],
-  ["skills/interrogate/SKILL.md", "sequentially"],
-  ["skills/pes-mode/worker.md", "do not recursively activate `pes-mode` orchestration"],
-  ["agents/pes-agent.md", "do not recursively activate `pes-mode` orchestration"],
-  ["skills/pes-mode/playbooks/shipping.md", "No-Merge Default (PES Policy)"],
-  ["skills/pes-mode/playbooks/autopilot-full.md", "No-Merge Default (PES Policy)"],
+  ["plugins/pes/hooks/session-start-context.md", "Automatically activate `pes:pes-mode`"],
+  ["plugins/pes/hooks/session-start-context.md", "matching playbook and leaf skills on demand"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "No automatic model fallback by default"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "mid-turn or to confirm terminal status and no pending child runs"],
+  ["plugins/pes/skills/pes-setup/SKILL.md", "## Native side chat and quick edit"],
+  ["plugins/pes/skills/arena/SKILL.md", "No automatic model fallback"],
+  ["plugins/pes/skills/swarm/SKILL.md", "No automatic model fallback"],
+  ["plugins/pes/skills/interrogate/SKILL.md", "sequentially"],
+  ["plugins/pes/skills/pes-mode/worker.md", "do not recursively activate `pes-mode` orchestration"],
+  ["plugins/pes/agents/pes-agent.md", "do not recursively activate `pes-mode` orchestration"],
+  ["plugins/pes/skills/pes-mode/playbooks/shipping.md", "No-Merge Default (PES Policy)"],
+  ["plugins/pes/skills/pes-mode/playbooks/autopilot-full.md", "No-Merge Default (PES Policy)"],
+  ["tools/install.mjs", "await uninstallPes"],
+  ["tools/install/antigravity.mjs", "preserveLocalChanges(path, fresh, changes)"],
+  ["tools/install/kiro.mjs", "changed while the installer ran"],
+  ["tools/install/common.mjs", "rmSync(tmp, { force: true })"],
+  ["tools/install/sheet.mjs", "rmSync(tmp, { force: true })"],
 ];
 
 function assertOverlays(root) {
-  const missing = REQUIRED_OVERLAYS.filter(([rel, marker]) => !readFileSync(join(root, "plugins", "pes", rel), "utf8").includes(marker));
+  const missing = REQUIRED_OVERLAYS.filter(([rel, marker]) => !readFileSync(join(root, rel), "utf8").includes(marker));
   if (missing.length) {
     throw new Error(`an upstream change stopped these overlays from applying:\n${missing.map(([rel, marker]) => `  ${rel}: ${marker}`).join("\n")}\nReview tools/sync-upstream.mjs before committing the sync.`);
   }

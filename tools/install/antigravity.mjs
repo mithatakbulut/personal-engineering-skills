@@ -260,6 +260,18 @@ const damagedFiles = (path, record) =>
     return !stat?.isFile() || sha256(readFileSync(full)) !== record.hashes[rel];
   });
 
+// A legacy install has no record. Compare the copy against the release it
+// claims to be, rather than trusting the manifest and the hook files alone.
+// `hooks.json` is generated per platform, so it is compared by `intact`.
+const legacyDamage = (path, pluginRoot) =>
+  [...walkFiles(pluginRoot)]
+    .filter((rel) => rel !== "hooks.json" && rel !== INSTALL_RECORD)
+    .filter((rel) => {
+      const full = join(path, rel);
+      const stat = lstatSync(full, { throwIfNoEntry: false });
+      return !stat?.isFile() || !readFileSync(full).equals(readFileSync(join(pluginRoot, rel)));
+    });
+
 // config.json wins over the manifest wherever it has an entry, and the
 // manifest ships the plugin on.
 const enabled = (home) => {
@@ -334,7 +346,7 @@ export function doctorAntigravity(home, { pluginRoot, version, skills, hint, pla
   const record = readRecord(path);
   const installed = record?.version ?? installedVersion(path);
   const whole = intact(path, { pluginRoot, skills, platform });
-  const damaged = record ? damagedFiles(path, record) : [];
+  const damaged = record ? damagedFiles(path, record) : existsSync(path) ? legacyDamage(path, pluginRoot) : [];
   const on = enabled(home);
   const few = damaged.slice(0, 5).join(", ") + (damaged.length > 5 ? ` and ${damaged.length - 5} more` : "");
   return [
@@ -352,7 +364,16 @@ export function doctorAntigravity(home, { pluginRoot, version, skills, hint, pla
               : installed,
       hint,
     ),
-    check("files", damaged.length === 0, damaged.length ? `${damaged.length} missing or changed: ${few}` : record ? `${record.files.length} managed files match` : "no install record", hint),
+    check(
+      "files",
+      damaged.length === 0,
+      damaged.length
+        ? `${damaged.length} missing or changed: ${few}`
+        : record
+          ? `${record.files.length} managed files match`
+          : `${record ? record.files.length + " managed files match" : "no install record; compared with this release"}`,
+      hint,
+    ),
     check("enabled", on, on ? "yes" : `no, ${join(home.dir, "config", "config.json")} turns it off`, `turn pes on in that file's "plugins" map`),
   ];
 }
