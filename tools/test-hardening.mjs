@@ -1675,3 +1675,61 @@ test("P1 Antigravity (PES-04): a same-version release that drops a file repairs 
     assert.equal(existsSync(join(target, "retired.md")), false);
   });
 });
+
+test("P0 Rollback (PES-02): a replaced home anchor cannot redirect a scoped JSON write", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    mkdirSync(claude, { recursive: true });
+    const cache = join(claude, "plugins", "cache", "pes");
+    const settings = join(claude, "settings.json");
+    writeFileSync(settings, JSON.stringify({ enabledPlugins: { "pes@pes": false }, theme: "dark" }) + "\n");
+    const paths = safetyPaths(claude, cache);
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+
+    const outside = join(tmp, "outside");
+    mkdirSync(outside, { recursive: true });
+    const outsideSettings = join(outside, "settings.json");
+    writeFileSync(outsideSettings, JSON.stringify({ enabledPlugins: { "pes@pes": true }, theme: "light" }) + "\n");
+    rmSync(claude, { recursive: true, force: true });
+    symlinkSync(outside, claude);
+
+    const result = restoreBackup({ dir, home, paths });
+    assert.notEqual(result.status, "EXACT_RESTORED");
+    assert.equal(readFileSync(outsideSettings, "utf8"), JSON.stringify({ enabledPlugins: { "pes@pes": true }, theme: "light" }) + "\n");
+    assert.ok(result.failed.length > 0 || result.preserved.length > 0);
+  });
+});
+
+test("P1 Kiro (PES-04): a same-version release that drops a file repairs the copy", async () => {
+  await withTempDir((tmp) => {
+    const options = pluginTree(join(tmp, "source"));
+    writeFileSync(join(options.pluginRoot, "retired.md"), "old release file\n");
+    const home = { harness: "kiro", dir: join(tmp, "kiro-home"), bin: null };
+    const context = { ...options, hint: "rerun" };
+    installKiro(home, context);
+    assert.equal(existsSync(join(home.dir, "pes", "retired.md")), true);
+    rmSync(join(options.pluginRoot, "retired.md"));
+    const steps = installKiro(home, context);
+    assert.match(steps[0], /reinstalled 0\.1\.0/);
+    assert.equal(existsSync(join(home.dir, "pes", "retired.md")), false);
+  });
+});
+
+test("P0 Rollback (PES-02): a manifest is rejected when its relative path traverses", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    mkdirSync(claude, { recursive: true });
+    const cache = join(claude, "plugins", "cache", "pes");
+    const paths = [safetyPaths(claude, cache)[0]];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+    const manifestPath = join(dir, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    manifest.entries[0].rel = "../outside";
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    assert.throws(() => restoreBackup({ dir, home, paths }), /relative path is not normalized/);
+  });
+});

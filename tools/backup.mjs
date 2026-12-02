@@ -17,7 +17,7 @@
 // A root or ancestor that became a symlink to another location is refused
 // instead of walked, so an edited manifest or a replaced directory cannot
 // redirect the restore outside the PES-managed tree.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -686,7 +686,11 @@ function removePath(path) {
 // symlinked settings file is written through its target only when that target
 // is inside the recorded anchor; a link elsewhere is the user's and stays.
 function restoreJsonScope(entry, dryRun) {
-  const stat = lstatSync(entry.path, { throwIfNoEntry: false });
+  // Revalidate the anchor before either branch. A home replaced by a symlink
+  // to another directory must not redirect a settings write outside the tree
+  // the backup recorded, even when the leaf is a regular file.
+  const { target: contained } = containedPath(entry);
+  const stat = lstatSync(contained, { throwIfNoEntry: false });
   if (!stat) {
     if (entry.state.kind === "absent" || entry.scoped?.values.every(({ present }) => !present)) return { changed: false };
     if (dryRun) return { changed: true };
@@ -694,16 +698,16 @@ function restoreJsonScope(entry, dryRun) {
     // been removed; recreate only the keys PES owned.
     const data = {};
     applyScopedKeys(data, entry.scoped.values);
-    mkdirSync(dirname(entry.path), { recursive: true });
-    const temp = `${entry.path}.pes-restore.${process.pid}.tmp`;
+    mkdirSync(dirname(contained), { recursive: true });
+    const temp = `${contained}.pes-restore.${process.pid}.${randomUUID()}.tmp`;
     writeFileSync(temp, JSON.stringify(data, null, 2) + "\n", { flag: "wx" });
     if (entry.state.mode !== undefined && MODES) chmodSync(temp, entry.state.mode);
-    renameSync(temp, entry.path);
+    renameSync(temp, contained);
     return { changed: true };
   }
-  let file = entry.path;
+  let file = contained;
   if (stat.isSymbolicLink()) {
-    file = realpathSync(entry.path);
+    file = realpathSync(contained);
     const rel = relative(entry.anchorReal, file);
     if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
       throw new Error(`${entry.path} links outside ${entry.anchorReal}; left unchanged`);
@@ -731,7 +735,7 @@ function restoreJsonScope(entry, dryRun) {
     return { changed: true };
   }
   const next = JSON.stringify(data, null, 2) + "\n";
-  const temp = `${file}.pes-restore.${process.pid}.tmp`;
+  const temp = `${file}.pes-restore.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(temp, next, { flag: "wx" });
   const mode = statSync(file).mode & 0o777;
   if (mode) chmodSync(temp, mode);
