@@ -1,7 +1,12 @@
 # PES Rebranding & Open-Source Migration Plan
 
 Date: 2026-12-02  
-Status: **PROPOSED — Pre-implementation plan (no code or global installation modified yet)**
+Status: **APPROVED IN PRINCIPLE (Amended) — Implementing distribution-ready repo; global rollout awaits approval**
+
+## 0. Amendments (Independent Distribution & Maintainer Sync)
+- **Independent distribution**: Commit the complete, distribution-ready `plugins/pes/` tree and `tools/install.mjs` in this repository at version `0.1.0` (`VERSION`). Installation works from a clean checkout without cloning or transforming upstream repositories.
+- **Maintainer-only upstream sync**: `tools/sync-upstream.mjs` + `upstream.lock.yaml` run only for maintainers, applying deterministic namespace transforms and explicit PES overlays, failing loudly on unmapped upstream changes, and producing a reviewable Git diff before acceptance.
+- **Uninstall & lifecycle**: `tools/install.mjs` supports `install`, `update`, `doctor`, and `uninstall`, tested in an isolated `HOME` from a clean checkout.
 
 ## 1. Target PES Identity & Namespace
 

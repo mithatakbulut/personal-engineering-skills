@@ -1,0 +1,50 @@
+{
+  "name": "pes",
+  "version": "0.1.0",
+  "description": "pes for T3 Code on a Codex host: Lauren Tan's pes with its Cursor mechanics rewritten in place for T3, so subagents, panels, schedules, and PR watches dispatch through T3's orchestration.",
+  "author": {
+    "name": "PES Maintainers (derived from Christian Bager Bach Houmann's pes)",
+    "url": "https://github.com/mithatakbulut"
+  },
+  "homepage": "https://github.com/mithatakbulut/personal-engineering-skills",
+  "repository": "https://github.com/mithatakbulut/personal-engineering-skills",
+  "license": "MIT",
+  "keywords": [
+    "t3-code",
+    "pes",
+    "pes-mode",
+    "workflow",
+    "principles",
+    "agent-style",
+    "subagents",
+    "unslop",
+    "claude-code",
+    "codex",
+    "skills",
+    "tdd",
+    "code-review",
+    "parallel-agents"
+  ],
+  "skills": "./skills/",
+  "hooks": "./hooks/codex-hooks.json",
+  "interface": {
+    "displayName": "pes",
+    "shortDescription": "Rigorous, parallelizable agent workflows: go deep first, write less, verify everything",
+    "longDescription": "pes for T3 Code: pes-mode's principles, parallel design exploration (arena), adversarial multi-model review (interrogate), and verified delivery, with every panel and fan-out dispatched through T3 so it mixes Claude, Gemini, GPT, and Grok.",
+    "developerName": "PES Maintainers (derived from Christian Bager Bach Houmann's pes) (a port of Lauren Tan's pes)",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Work on this in pes-mode.",
+      "Interrogate this diff with multiple models."
+    ],
+    "websiteURL": "https://github.com/mithatakbulut/personal-engineering-skills",
+    "brandColor": "#7C3AED",
+    "composerIcon": "./assets/pes-icon.png",
+    "logo": "./assets/pes-icon.png"
+  }
+}

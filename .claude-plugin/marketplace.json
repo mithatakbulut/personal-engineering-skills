@@ -1,0 +1,16 @@
+{
+  "name": "pes",
+  "owner": {
+    "name": "PES Maintainers (derived from Christian Bager Bach Houmann's pes)",
+    "url": "https://github.com/mithatakbulut"
+  },
+  "description": "pes for T3 Code: Lauren Tan's pes rewritten in place for T3, with every subagent, panel, schedule, and PR watch dispatched through T3's orchestration so panels mix Claude, Gemini, GPT, and Grok.",
+  "plugins": [
+    {
+      "name": "pes",
+      "source": "./plugins/pes",
+      "description": "pes for T3 Code: rigorous agent workflows whose panels and fan-outs run across model families through T3. Original pes by Lauren Tan (poteto).",
+      "version": "0.1.0"
+    }
+  ]
+}

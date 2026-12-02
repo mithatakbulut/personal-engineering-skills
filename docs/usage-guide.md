@@ -1,30 +1,27 @@
-# Personal Engineering Skills — Usage Guide
+# Personal Engineering Skills (PES) — Usage Guide
 
-Quick reference for the installed `chhoumann/t3-pstack` (`v2.9.1`) + `tstack` subset + personal policy overlay (`config/policy.md`).
+Quick reference for **PES `0.1.0`** (`plugins/pes/` + `config/policy.md`).
 
 ## 1. Available Skills & Invocation Syntax
 
-| Harness | Primary Workflow & `t3-pstack` Skills | Complementary `tstack` PR Skills |
+| Harness | Primary Workflow & Core Skills | Complementary PR Skills |
 |---|---|---|
-| **Antigravity** (T3 Coordinator) | `/poteto-mode`, `/setup-pstack`, `/deslop`, `/fix-ci`, `/fix-merge-conflicts`, `/get-pr-comments`, `/make-pr-easy-to-review`, `/what-did-i-get-done` | Reference by name or path: `vendor/tstack/skills/{file-pr,leaving-pr-comments,babysit-pr}/SKILL.md` |
-| **Codex** | `$t3-pstack:poteto-mode`, `$t3-pstack:setup-pstack`, `$t3-pstack:interrogate`, `$t3-pstack:arena`, `$t3-pstack:swarm` | `$file-pr`, `$leaving-pr-comments`, `$babysit-pr` |
-| **OpenCode** | Pass explicit absolute paths to `t3-pstack` `SKILL.md` / `worker.md` in `delegate_task` briefs | `file-pr`, `leaving-pr-comments`, `babysit-pr` (discovered in `~/.config/opencode/skills/`) |
+| **Antigravity** (T3 Coordinator) | `/pes:pes-mode`, `/pes:pes-setup`, `/pes:pes-help`, `/pes:deslop`, `/pes:fix-ci`, `/pes:fix-merge-conflicts`, `/pes:get-pr-comments`, `/pes:make-pr-easy-to-review`, `/pes:what-did-i-get-done` | `/pes:file-pr`, `/pes:leaving-pr-comments`, `/pes:babysit-pr` |
+| **Codex** | `$pes:pes-mode`, `$pes:pes-setup`, `$pes:pes-help`, `$pes:interrogate`, `$pes:arena`, `$pes:swarm` | `$pes:file-pr`, `$pes:leaving-pr-comments`, `$pes:babysit-pr` |
+| **OpenCode** | Pass explicit absolute paths to `plugins/pes/skills/<name>/SKILL.md` or `pes-mode/worker.md` in `delegate_task` briefs | `file-pr`, `leaving-pr-comments`, `babysit-pr` (when linked in `~/.config/opencode/skills/`) |
 
-*(Note: `poteto-mode` also routes internally to 67 skills including `architect`, `tdd`, `how`, `why`, `blast-radius`, `create-verification-skill`, `thermo-nuclear-review`, and 24 `principle-*` leaves.)*
+*(Note: `pes-mode` routes internally to 70 bundled skills including `architect`, `tdd`, `how`, `why`, `blast-radius`, `create-verification-skill`, `maintain-verification-skill`, `thermo-nuclear-review`, and 24 `principle-*` leaves.)*
 
 ## 2. Starting an Issue-to-PR Workflow in a Fresh T3 Session
 
 1. Open a T3 Code thread in your target repository.
-2. Start with `/poteto-mode` (Antigravity) or `$t3-pstack:poteto-mode` (Codex) and name the issue or task plus a verifiable done condition:
+2. Start with `/pes:pes-mode` (Antigravity) or `$pes:pes-mode` (Codex) and name the issue or task plus a verifiable done condition:
    ```text
-   /poteto-mode Fix GitHub issue #42. Stop at a verified, merge-ready PR (PR_READY) using file-pr style.
+   /pes:pes-mode Fix GitHub issue #42. Stop at a verified, merge-ready PR (PR_READY) using file-pr style.
    ```
-3. The coordinator automatically loads the Personal Engineering Policy (`GEMINI.md` / `AGENTS.md`), which enforces:
-   - `max_active_workers: 1` (serial delegation)
-   - No silent model or effort fallback
-   - Stop at `PR_READY` (no auto-merge)
+3. The coordinator automatically loads the Personal Engineering Policy (`GEMINI.md` / `AGENTS.md`), enforcing `max_active_workers: 1`, no silent model/effort fallback, and stopping at `PR_READY`.
 
-## 3. Current Model & Effort Assignments (`~/.config/t3-pstack/models.md`)
+## 3. Current Model & Effort Assignments (`~/.config/pes/models.md`)
 
 | Role | Configured Target (`providerInstanceId/model` + option) |
 |---|---|
@@ -41,34 +38,34 @@ Quick reference for the installed `chhoumann/t3-pstack` (`v2.9.1`) + `tstack` su
 
 ## 4. Changing Model Assignments
 
-- **Interactive**: Run `/setup-pstack` (Antigravity) or `$t3-pstack:setup-pstack` (Codex) in a T3 thread. It queries `orchestrator_capabilities` and updates `~/.config/t3-pstack/models.md`.
-- **Manual**: Edit `~/.config/t3-pstack/models.md` (keep `config/models.example.md` in sync if desired) and validate with `t3-sheet.mjs` against a live `orchestrator_capabilities` catalog. Never use `claudeAgent/*` while `claudeAgent` is disabled in T3.
+- **Interactive**: Run `/pes:pes-setup` (Antigravity) or `$pes:pes-setup` (Codex) in a T3 thread. It queries `orchestrator_capabilities` and updates `~/.config/pes/models.md`.
+- **Manual**: Edit `~/.config/pes/models.md` and validate with `node plugins/pes/skills/pes-setup/scripts/t3-sheet.mjs ~/.config/pes/models.md <catalog.json>`. Never use `claudeAgent/*` while `claudeAgent` is disabled in T3.
 
 ## 5. Initializing Project-Specific Verification
 
-- In a new or unverified repository, ask the coordinator to run `/create-verification-skill` (or read `plugins/pstack/skills/create-verification-skill/SKILL.md`).
-- When the app's behavior or feature map drifts, run `/maintain-verification-skill`.
+- In a new or unverified repository, ask the coordinator to run `/pes:create-verification-skill` (or read `plugins/pes/skills/create-verification-skill/SKILL.md`).
+- When the app's behavior or feature map drifts, run `/pes:maintain-verification-skill`.
 
 ## 6. Invoking Independent Review
 
-- Ask for `/interrogate` (`$t3-pstack:interrogate` on Codex) or `thermo-nuclear-review` on your branch/PR diff.
-- Under `config/policy.md` (`max_active_workers: 1`), the coordinator dispatches the `interrogate reviewers` entries **sequentially** (one active worker at a time) rather than in parallel.
+- Ask for `/pes:interrogate` (`$pes:interrogate` on Codex) or `thermo-nuclear-review` on your branch/PR diff.
+- Under `config/policy.md` (`max_active_workers: 1`), the coordinator dispatches the `interrogate reviewers` entries **sequentially** (one active worker at a time).
 
 ## 7. PR Babysitting Without Automatic Merging
 
-- Use `poteto-mode`'s **Babysit** playbook or `vendor/tstack/skills/babysit-pr/SKILL.md`:
+- Use `pes-mode`'s **Babysit** playbook or `plugins/pes/skills/babysit-pr/SKILL.md`:
   - Inside T3 Code: `watch_pull_request` + `gh` status checks.
-  - Fallback / outside T3: `python3 /Users/mito/Desktop/personal-engineering-skills/vendor/tstack/skills/babysit-pr/scripts/pr-wait <pr>`.
+  - Fallback / outside T3: `python3 plugins/pes/skills/babysit-pr/scripts/pr-wait <pr>`.
 - **No-merge guard**: Never invoke `shipping` or `autopilot-full`. Stop when the PR reaches `PR_READY`, call `unwatch_pull_request`, and hand off to the human to merge.
-- Use `vendor/tstack/skills/file-pr/SKILL.md` for PR descriptions and `leaving-pr-comments/SKILL.md` for `> [!NOTE]` bot/agent comment attribution.
 
 ## 8. Known Limitations
 
 - `executedModel` is reported by T3 for `codex`, but `null` (**unknown**) for `antigravity` and `opencode`. Accepted `options` are echoed, not independently attested.
-- `bun` is not installed, so `t3-pstack`'s `watch-pr` script is unused; rely on `watch_pull_request` + `gh` or `tstack`'s Python `pr-wait`.
-- OpenCode is not managed by `t3-pstack`'s installer; always pass explicit absolute paths to `t3-pstack` skills in OpenCode `delegate_task` briefs.
+- `bun` is not installed, so `pes-mode/scripts/watch-pr` is unused; rely on `watch_pull_request` + `gh` or `babysit-pr/scripts/pr-wait` (`python3`).
+- OpenCode is not auto-installed by `tools/install.mjs` plugin registries; pass explicit absolute paths to `plugins/pes/skills/...` in OpenCode `delegate_task` briefs.
 
 ## 9. Update & Rollback Procedures
 
-- **Update**: Review upstream changes first, bump pins in `upstream.lock.yaml`, test in an isolated `HOME`, then run `npx -y github:chhoumann/t3-pstack#<tag> update` and `doctor`.
-- **Rollback**: Restore from `/Users/mito/.t3-pstack-migration-backup-20261202-2008` using the verified commands in `docs/global-installation-report.md` (Section 7).
+- **Update (from a clean PES checkout)**: `node tools/install.mjs update && node tools/install.mjs doctor`.
+- **Uninstall**: `node tools/install.mjs uninstall`.
+- **Rollback**: Restore from the timestamped backup manifest recorded during migration.

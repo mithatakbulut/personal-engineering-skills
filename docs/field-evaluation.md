@@ -1,6 +1,6 @@
 # Real-World Field Evaluation Checklist
 
-Use this lightweight log to evaluate the installed setup (`chhoumann/t3-pstack` `v2.9.1` + `tstack` subset + `config/policy.md`) on **actual development tasks** before building any custom skills or extra infrastructure.
+Use this lightweight log to evaluate **PES `0.1.0`** (`plugins/pes` + `config/policy.md`) on **actual development tasks** before building any custom skills or extra infrastructure.
 
 ## Per-Task Log Template
 
@@ -8,7 +8,7 @@ Copy one block per real task:
 
 ```markdown
 ### Task: <repo / issue or short title> — <YYYY-MM-DD>
-- **Entrypoint / Route**: (e.g. `/poteto-mode`, `bug-fix`, `feature`, `interrogate`, `babysit`)
+- **Entrypoint / Route**: (e.g. `/pes:pes-mode`, `bug-fix`, `feature`, `interrogate`, `babysit`)
 - **Coordinator**: `antigravity/gemini-4-hydrogen` (`medium`) | other
 - **Workers Dispatched (in order)**:
   1. Role: `<role>` | Target: `<provider/model option>` | `executedModel`: `<value or unknown>` | Outcome: `PASS / FAIL / INTERRUPTED`
