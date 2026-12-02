@@ -35,6 +35,8 @@ jobs:
         run: node --test plugins/pes/skills/pes-mode/scripts/live-progress/progress.test.mjs
       - name: Hardening regression tests
         run: node --test tools/test-hardening.mjs
+      - name: PR visual evidence regression tests
+        run: node --test plugins/pes/skills/pr-visual-evidence/scripts/evidence.test.mjs
 
   upstream:
     name: Genuine pinned upstream regeneration

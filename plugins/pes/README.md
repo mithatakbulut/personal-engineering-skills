@@ -9,7 +9,8 @@ Tell `pes-mode` your goal and it runs the workflow that fits: reproduce and root
 - Engineering skills from `pstack`, `t3-pstack`, `cursor-team-kit`, and `thermos`, plus `file-pr`, `leaving-pr-comments`, and `babysit-pr` from `tstack`. Each appears as `/pes:<name>` in Claude Code.
 - Agents: `pes-agent`, `comment-sicko`, and the two thermo-nuclear reviewers, each read by path in a `delegate_task` brief.
 - A session-start hook that tells each chat T3 Code starts when to enter `pes-mode`, unless your model sheet turns it off.
-- Local scripts for watching pull requests, checking plans, and auditing worktrees.
+- Local scripts for watching pull requests, checking plans, auditing worktrees, and publishing PR evidence through GitHub's native attachment store.
+- A PR evidence workflow (`pr-visual-evidence`) that captures real before/after screenshots, short recordings, terminal or API output, and benchmark results without committing media to the repository.
 - PES policy defaults for serial delegation, configured model and effort, and PR delivery at `PR_READY`.
 
 ## Data handling

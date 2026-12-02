@@ -29,6 +29,10 @@ export const PRESERVED_FILES = [
   "plugins/pes/skills/pes-mode/scripts/live-progress/README.md",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.mjs",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs",
+  "plugins/pes/skills/pr-visual-evidence/SKILL.md",
+  "plugins/pes/skills/pr-visual-evidence/references/playwright-capture.md",
+  "plugins/pes/skills/pr-visual-evidence/scripts/evidence.mjs",
+  "plugins/pes/skills/pr-visual-evidence/scripts/evidence.test.mjs",
   "tools/install/antigravity.mjs",
 ];
 
@@ -217,6 +221,12 @@ function applyPesOverlays(out, relPath) {
       "A reviewer child that fails or is interrupted gets a fresh `delegate_task` in its place.",
       "A reviewer child that fails or is interrupted gets a fresh `delegate_task` in its place (after confirming the failed/cancelled run is terminal with no pending child runs).",
     );
+    if (!out.includes("Publish it with the **PR visual evidence** skill")) {
+      out = out.replace(
+        "The evidence is the artifact, such as a `preview_snapshot` saved with `save: true`, a recording, or the real output.",
+        "The evidence is the artifact, such as a `preview_snapshot` saved with `save: true`, a recording, or the real output. Publish it with the **PR visual evidence** skill (`../pr-visual-evidence/SKILL.md`) before **Opening a PR**, or state why no artifact exists.",
+      );
+    }
     out = out.replace(
       "keep merge-ready and shipping closed,",
       "keep merge-ready closed,",
@@ -311,11 +321,62 @@ function applyPesOverlays(out, relPath) {
       "Cancel a stuck agent via `task_cancel` and confirm terminal status with no pending child runs via `task_status` before dispatching its replacement.",
     );
   } else if (relPath === "skills/pes-mode/playbooks/feature.md") {
+    if (!out.includes("capture the baseline for any existing user-visible behavior")) {
+      out = out.replace(
+        "1. Trace the affected subsystem.",
+        "1. Trace the affected subsystem. Before the first edit, capture the baseline for any existing user-visible behavior you are about to change, following the **PR visual evidence** skill (`../pr-visual-evidence/SKILL.md`): record the base SHA, drive the same flow on that base, and keep the before artifact untouched.",
+      );
+    }
     out = out.replace("7. If the design is contested, `interrogate` before shipping.", "7. If the design is contested, `interrogate` before opening a PR.");
+  } else if (relPath === "skills/pes-mode/playbooks/bug-fix.md") {
+    if (!out.includes("Preserve that reproduced state as the before artifact")) {
+      out = out.replace(
+        "If it won't reproduce directly, synthesize the trigger, tighten conditions, or instrument until it fires.",
+        "If it won't reproduce directly, synthesize the trigger, tighten conditions, or instrument until it fires. Preserve that reproduced state as the before artifact, with the base SHA, per the **PR visual evidence** skill (`../pr-visual-evidence/SKILL.md`); never regenerate it from the fix.",
+      );
+    }
+  } else if (relPath === "skills/pes-mode/playbooks/visual-parity.md") {
+    if (!out.includes("publish the pair through the **PR visual evidence** skill")) {
+      out = out.replace(
+        "A blocking prerequisite, not a follow-up.",
+        "A blocking prerequisite, not a follow-up. Keep the before capture untouched and publish the pair through the **PR visual evidence** skill (`../pr-visual-evidence/SKILL.md`) at PR time.",
+      );
+    }
+  } else if (relPath === "skills/pes-mode/playbooks/perf-issue.md") {
+    if (!out.includes("publish the before and after results")) {
+      out = out.replace(
+        "5. Cite the measurement in the PR.",
+        "5. Cite the measurement in the PR and publish the before and after results through the **PR visual evidence** skill (`../pr-visual-evidence/SKILL.md`).",
+      );
+    }
+  } else if (relPath === "skills/pes-mode/playbooks/refactoring.md") {
+    if (!out.includes("If the refactor has a user-visible surface")) {
+      out = out.replace(
+        "7. Confirm the change is worth keeping.",
+        "7. If the refactor has a user-visible surface, capture the before state per the **PR visual evidence** skill (`../pr-visual-evidence/SKILL.md`) before the move and publish the comparison. A purely internal refactor keeps regression results in Verification. Confirm the change is worth keeping.",
+      );
+    }
+  } else if (relPath === "skills/create-verification-skill/SKILL.md") {
+    if (!out.includes("PR evidence:")) {
+      out = out.replace(
+        "- **Cleanup:**",
+        "- **PR evidence:** capture the same states with a fixed viewport, theme, locale, fixture data, and user flow so a before and after pair is comparable. Keep media outside the repository, record the base and candidate commit, and hand the paths to the **PR visual evidence** skill. Functional assertions still decide PASS; a screenshot is not a substitute.\n- **Cleanup:**",
+      );
+    }
   } else if (relPath === "skills/pes-mode/playbooks/autonomous-run.md") {
     out = out.replace("all N PRs merged", "all N PRs `PR_READY`");
   } else if (relPath === "skills/pes-mode/playbooks/opening-a-pr.md") {
     out = out.replace("Before you commit, merge, or deploy from a worktree", "Before you commit, open a PR, or deploy from a worktree");
+    out = out.replace(
+      "`## Blast Radius`, `## Verification`.",
+      "`## Blast Radius`, `## Visual Evidence` or `## Evidence` when applicable, `## Verification`.",
+    );
+    if (!out.includes("run the **PR visual evidence** skill")) {
+      out = out.replace(
+        "Stack follow-ups by base branch.",
+        "Before opening or updating the PR, run the **PR visual evidence** skill (`../pr-visual-evidence/SKILL.md`) when the change has a user-visible, CLI, API, or performance surface. Put its `## Visual Evidence` or `## Evidence` section before `## Verification`, publish through GitHub's native attachment support, and confirm the body contains real attachment URLs. Skip media for a change with no visual surface and keep the regression results in Verification. Never claim an upload that did not land.\n\nStack follow-ups by base branch.",
+      );
+    }
   } else if (relPath === "skills/pes-mode/playbooks/eval.md") {
     out = out.replace(
       /4\. \*\*Spawn N parallel candidates\*\*[^\n]*/,
@@ -587,6 +648,7 @@ const REQUIRED_OVERLAYS = [
   ["plugins/pes/skills/pes-mode/SKILL.md", "## Live progress"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "No automatic model fallback by default"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "mid-turn or to confirm terminal status and no pending child runs"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "Publish it with the **PR visual evidence** skill"],
   ["plugins/pes/skills/pes-setup/SKILL.md", "## Native side chat and quick edit"],
   ["plugins/pes/skills/arena/SKILL.md", "No automatic model fallback"],
   ["plugins/pes/skills/swarm/SKILL.md", "No automatic model fallback"],
@@ -595,6 +657,14 @@ const REQUIRED_OVERLAYS = [
   ["plugins/pes/agents/pes-agent.md", "do not recursively activate `pes-mode` orchestration"],
   ["plugins/pes/skills/pes-mode/playbooks/shipping.md", "No-Merge Default (PES Policy)"],
   ["plugins/pes/skills/pes-mode/playbooks/autopilot-full.md", "No-Merge Default (PES Policy)"],
+  ["plugins/pes/skills/pes-mode/playbooks/feature.md", "capture the baseline for any existing user-visible behavior"],
+  ["plugins/pes/skills/pes-mode/playbooks/bug-fix.md", "Preserve that reproduced state as the before artifact"],
+  ["plugins/pes/skills/pes-mode/playbooks/visual-parity.md", "publish the pair through the **PR visual evidence** skill"],
+  ["plugins/pes/skills/pes-mode/playbooks/perf-issue.md", "publish the before and after results"],
+  ["plugins/pes/skills/pes-mode/playbooks/refactoring.md", "If the refactor has a user-visible surface"],
+  ["plugins/pes/skills/pes-mode/playbooks/opening-a-pr.md", "run the **PR visual evidence** skill"],
+  ["plugins/pes/skills/create-verification-skill/SKILL.md", "PR evidence:"],
+  ["plugins/pes/skills/pr-visual-evidence/SKILL.md", "Publish in the pull request"],
   ["tools/install.mjs", "await uninstallPes"],
   ["tools/install/antigravity.mjs", "preserveLocalChanges(path, fresh, changes)"],
   ["tools/install/kiro.mjs", "changed while the installer ran"],

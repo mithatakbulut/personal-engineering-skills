@@ -17,7 +17,7 @@
 3. Plan the fix from the trace. If it crosses a function boundary, `architect` first. Delegate implementation to a subagent using your configured perf-issue model (default in pes-mode's [Models](../SKILL.md#models)). Use each subagent's configured model and reasoning option per the Subagents section. Review the diff. Capture a post-fix trace.
    Apply the **sequence-verifiable-units** principle skill, verifying each attempt before trying the next.
 4. Parse and compare the artifacts (JSON to sqlite, diff). "Inconclusive" or wrong-surface is not a pass. Flag it.
-5. Cite the measurement in the PR.
+5. Cite the measurement in the PR and publish the before and after results through the **PR visual evidence** skill (`../pr-visual-evidence/SKILL.md`).
 6. Run **Opening a PR**.
 
 For sustained improvement against a metric rather than a one-off fix, use the Hillclimb playbook (`playbooks/hillclimb.md`).
