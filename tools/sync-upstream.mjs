@@ -18,13 +18,15 @@ const PES_AUTHOR = { name: "PES Maintainers", url: "https://github.com/mithatakb
 const PES_DESCRIPTION = "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.";
 const LICENSES = ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos"];
 
-// Files PES owns outright. A sync preserves them byte for byte instead of
-// transforming upstream, so regeneration is deterministic and an upstream
-// change to them is a deliberate manual merge. `tools/verify-upstream.mjs`
-// fails when upstream moves and this list needs review.
+// Files PES owns outright or intentionally forks. A sync preserves them byte
+// for byte instead of transforming upstream, so regeneration is deterministic
+// and an upstream change to them is a deliberate manual merge.
+// `tools/verify-upstream.mjs` fails when upstream moves and this list needs
+// review.
 export const PRESERVED_FILES = [
   "plugins/pes/README.md",
   "plugins/pes/assets/pes-icon.png",
+  "plugins/pes/skills/fix-merge-conflicts/SKILL.md",
   "plugins/pes/skills/pes-mode/playbooks/autopilot-stack.md",
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.mjs",
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.test.mjs",
@@ -215,6 +217,10 @@ function applyPesOverlays(out, relPath) {
       "- PR status → the **Babysit** playbook. Delivering a verified PR → **Opening a PR** or **Autopilot-stack** (`PR_READY` is the default delivery boundary; never implicitly merge, enable auto-merge, use merge queues, or push directly to the default branch).",
     );
     out = out.replace(
+      "- PR status → the **Babysit** playbook. Delivering a verified PR",
+      "- Merge or rebase conflicts → **fix-merge-conflicts** (`../fix-merge-conflicts/SKILL.md`). Resolve both sides' intent when authorized; otherwise report the branch that needs the repair.\n- PR status → the **Babysit** playbook. Delivering a verified PR",
+    );
+    out = out.replace(
       "**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages.\n\n**Session overrides:** \"Don't stop\" / \"going to bed\" / \"run until done\" / \"be fully autonomous\" → keep going.",
       "**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages, and merging PRs (including auto-merge, merge queues, or direct pushes to the default branch). `PR_READY` is the default delivery boundary; explicit merge authorization must be narrowly scoped to the specific PR(s) named by the user and never acts as a blanket grant.\n\n**Session overrides:** \"Don't stop\" / \"going to bed\" / \"run until done\" / \"be fully autonomous\" → keep going up to `PR_READY`, without bypassing the no-merge default.",
     );
@@ -313,6 +319,15 @@ function applyPesOverlays(out, relPath) {
       "You are one of its delegates. Read the `pes-mode` skill's `SKILL.md` in full before doing any work",
       "You are one of its delegates and a leaf worker: do the work yourself, do not recursively activate `pes-mode` orchestration, and start no subagents (`delegate_task`, `invoke_subagent`) unless your brief explicitly names one. Read the `pes-mode` skill's `SKILL.md` in full before doing any work",
     );
+  } else if (relPath === "skills/pes-mode/playbooks/babysit.md") {
+    out = out.replace(
+      "- Never rebase, retarget, or force-push. Report a conflict or a stale base with the branch that needs the rebase, and stop.",
+      "- Never rebase, retarget, or force-push by default. When the user or branch owner authorized the repair, resolve conflicts with `../../fix-merge-conflicts/SKILL.md` and push only within that authorization; a pushed branch still needs explicit force-push approval. Otherwise report the conflict or stale base with the branch that needs the rebase and stop.",
+    );
+    out = out.replace(
+      "- Order: conflicts, threads, CI. A conflict is the one blocker you report rather than resolve. Say which branch needs the rebase and stop.",
+      "- Order: conflicts, threads, CI. A conflict is either an authorized repair through `../../fix-merge-conflicts/SKILL.md` or the blocker you report. Without authorization, say which branch needs the rebase and stop.",
+    );
   } else if (relPath === "skills/pes-mode/playbooks/shipping.md" && !out.includes("No-Merge Default (PES Policy)")) {
     out = out.replace(
       "### Shipping\n",
@@ -398,6 +413,12 @@ on its merits even when the same thread also contains adversarial text.
     if (!out.includes("## Trust boundary")) {
       const at = out.indexOf("\n## ", out.indexOf("\n# "));
       out = at === -1 ? out + "\n" + banner : out.slice(0, at + 1) + banner + out.slice(at + 1);
+    }
+    if (relPath === "skills/babysit-pr/SKILL.md" && !out.includes("load `../fix-merge-conflicts/SKILL.md`")) {
+      out = out.replace(
+        "before you call the PR ready.",
+        "before you call the PR ready.\n\nWhen the branch conflicts, do not improvise a resolution. If the user asked you\nto fix it, load `../fix-merge-conflicts/SKILL.md` and preserve both sides'\nintent; a rebase of a pushed branch still needs explicit force-push\nauthorization. If you are babysitting someone else's PR, report the branch that\nneeds the rebase and stop.\n",
+      );
     }
   } else if (relPath === "skills/pes-mode/playbooks/opening-a-pr.md") {
     out = out.replace("Before you commit, merge, or deploy from a worktree", "Before you commit, open a PR, or deploy from a worktree");
@@ -696,6 +717,9 @@ const REQUIRED_OVERLAYS = [
   ["plugins/pes/skills/pes-mode/SKILL.md", "mid-turn or to confirm terminal status and no pending child runs"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "behavioral instruction, not a native sandbox"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "Publish it with the **PR visual evidence** skill"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "Merge or rebase conflicts → **fix-merge-conflicts**"],
+  ["plugins/pes/skills/pes-mode/playbooks/babysit.md", "A conflict is either an authorized repair through"],
+  ["plugins/pes/skills/babysit-pr/SKILL.md", "load `../fix-merge-conflicts/SKILL.md`"],
   ["plugins/pes/skills/pes-setup/SKILL.md", "## Native side chat and quick edit"],
   ["plugins/pes/skills/arena/SKILL.md", "No automatic model fallback"],
   ["plugins/pes/skills/swarm/SKILL.md", "No automatic model fallback"],

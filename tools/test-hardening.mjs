@@ -57,6 +57,36 @@ async function withTempDir(fn) {
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
+// Disposable repositories for the conflict-stage contract. Local config only,
+// so the test never reads or writes the operator's Git identity.
+const gitIn = (dir, args) =>
+  execFileSync("git", ["-C", dir, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_EDITOR: "true" },
+  });
+
+function gitFails(dir, args) {
+  try {
+    gitIn(dir, args);
+  } catch (error) {
+    return String(error.stderr ?? error.stdout ?? error.message);
+  }
+  assert.fail(`expected git to fail: ${args.join(" ")}`);
+}
+
+function initRepo(dir) {
+  mkdirSync(dir, { recursive: true });
+  gitIn(dir, ["init", "-q", "-b", "main"]);
+  gitIn(dir, ["config", "user.email", "test@example.com"]);
+  gitIn(dir, ["config", "user.name", "Test"]);
+}
+
+function commitAll(dir, message) {
+  gitIn(dir, ["add", "-A"]);
+  gitIn(dir, ["commit", "-q", "-m", message]);
+}
+
 // A minimal but real plugin tree: the files the Antigravity and Kiro installers
 // read, plus `padding` extra files so a copy takes long enough for a child
 // process to land a concurrent write inside the install window.
@@ -157,6 +187,49 @@ function assertPolicy(pluginRoot) {
     assert.match(text, /not authority/);
   }
   assert.match(readFileSync(join(pluginRoot, "skills/pes-mode/SKILL.md"), "utf8"), /behavioral instruction, not a native sandbox/);
+  const fixMerge = readFileSync(join(pluginRoot, "skills/fix-merge-conflicts/SKILL.md"), "utf8");
+  for (const required of [
+    /git show :1:<path>/,
+    /git show :2:<path>/,
+    /git show :3:<path>/,
+    /Do not use `git merge-base` as the conflict base/,
+    /During a rebase, `ours` is the upstream branch and `theirs` is your branch's commit/,
+    /A missing stage is evidence, not an error to paper over/,
+    /Add\/add has no stage 1/,
+    /Modify\/delete has only the surviving side in stage 2 or 3/,
+    /Never invent a missing version or substitute a merge base/,
+    /Preserve both sides' intended behavior whenever compatible/,
+    /Never take `ours` or `theirs` wholesale, and never choose a side because it compiles/,
+    /lockfiles and generated artifacts/,
+    /canonical generator or package-manager command/,
+    /direct blast radius Git did not mark: callers, interfaces, types, schemas, configuration keys, migrations, and tests/,
+    /git ls-files -u/,
+    /git rm <deleted-paths>/,
+    /git diff --cached --check/,
+    /git diff --no-index/,
+    /Prove the affected behavior from both branches/,
+    /RESOLVED_VERIFIED/,
+    /RESOLVED_UNVERIFIED/,
+    /`BLOCKED`/,
+    /Do not push, force-push, merge, or run destructive Git commands without explicit authorization/,
+  ]) {
+    assert.match(fixMerge, required, String(required));
+  }
+  const staged = fixMerge.indexOf("git add <resolved-paths>");
+  const unmerged = fixMerge.indexOf("git ls-files -u");
+  const checks = fixMerge.indexOf("Run the project's existing checks on the staged tree");
+  const continued = fixMerge.indexOf("Continue the authorized operation only after the staged tree passes");
+  assert.ok(staged >= 0 && staged < unmerged, "stage resolved paths before checking for unmerged stages");
+  assert.ok(unmerged < checks && checks < continued, "verify staged content before continuing the operation");
+  assert.match(fixMerge, /\*\*Simple:\*\*/);
+  assert.match(fixMerge, /\*\*Complex:\*\*/);
+  assert.match(fixMerge, /\*\*Ambiguous:\*\*/);
+
+  const babysit = readFileSync(join(pluginRoot, "skills/babysit-pr/SKILL.md"), "utf8");
+  assert.match(babysit, /load `\.\.\/fix-merge-conflicts\/SKILL\.md`/);
+  const babysitPlaybook = readFileSync(join(pluginRoot, "skills/pes-mode/playbooks/babysit.md"), "utf8");
+  assert.match(babysitPlaybook, /fix-merge-conflicts\/SKILL\.md/);
+  assert.match(readFileSync(join(pluginRoot, "skills/pes-mode/SKILL.md"), "utf8"), /Merge or rebase conflicts → \*\*fix-merge-conflicts\*\*/);
 }
 
 function assertHookPolicy(hook) {
@@ -176,6 +249,81 @@ function assertHookPolicy(hook) {
 
 test("P0 Policy: no automatic model fallback or unguarded adaptive effort", () => {
   assertPolicy(PLUGIN_ROOT);
+});
+
+test("P0 Conflict stages: cherry-pick keeps the real base in stage 1", async () => {
+  await withTempDir((tmp) => {
+    const repo = join(tmp, "repo");
+    initRepo(repo);
+    writeFileSync(join(repo, "file.txt"), "base\n");
+    commitAll(repo, "base");
+
+    gitIn(repo, ["checkout", "-q", "-b", "feature"]);
+    writeFileSync(join(repo, "file.txt"), "feature parent\n");
+    commitAll(repo, "feature parent");
+    writeFileSync(join(repo, "file.txt"), "feature picked\n");
+    commitAll(repo, "feature picked");
+    const picked = gitIn(repo, ["rev-parse", "HEAD"]).trim();
+
+    gitIn(repo, ["checkout", "-q", "main"]);
+    writeFileSync(join(repo, "file.txt"), "main\n");
+    commitAll(repo, "main");
+    gitFails(repo, ["cherry-pick", picked]);
+
+    assert.equal(gitIn(repo, ["show", ":1:file.txt"]), "feature parent\n");
+    assert.equal(gitIn(repo, ["show", ":2:file.txt"]), "main\n");
+    assert.equal(gitIn(repo, ["show", ":3:file.txt"]), "feature picked\n");
+
+    const mergeBase = gitIn(repo, ["merge-base", "HEAD", "CHERRY_PICK_HEAD"]).trim();
+    assert.equal(gitIn(repo, ["show", `${mergeBase}:file.txt`]), "base\n");
+    assert.notEqual(gitIn(repo, ["show", ":1:file.txt"]), gitIn(repo, ["show", `${mergeBase}:file.txt`]));
+
+    writeFileSync(join(repo, "file.txt"), "resolved\n");
+    gitIn(repo, ["add", "file.txt"]);
+    assert.equal(gitIn(repo, ["ls-files", "-u"]).trim(), "");
+    assert.equal(gitIn(repo, ["diff", "--cached", "--check"]).trim(), "");
+    assert.match(gitIn(repo, ["diff", "--cached", "--", "file.txt"]), /\+resolved/);
+    gitIn(repo, ["cherry-pick", "--continue"]);
+    assert.equal(readFileSync(join(repo, "file.txt"), "utf8"), "resolved\n");
+  });
+});
+
+test("P0 Conflict stages: missing stages identify add and delete conflicts", async () => {
+  await withTempDir((tmp) => {
+    const addRepo = join(tmp, "add-add");
+    initRepo(addRepo);
+    writeFileSync(join(addRepo, "README.md"), "base\n");
+    commitAll(addRepo, "base");
+    gitIn(addRepo, ["checkout", "-q", "-b", "feature"]);
+    writeFileSync(join(addRepo, "new.txt"), "feature\n");
+    commitAll(addRepo, "feature adds");
+    gitIn(addRepo, ["checkout", "-q", "main"]);
+    writeFileSync(join(addRepo, "new.txt"), "main\n");
+    commitAll(addRepo, "main adds");
+    gitIn(addRepo, ["checkout", "-q", "feature"]);
+    gitFails(addRepo, ["merge", "main"]);
+
+    assert.match(gitFails(addRepo, ["show", ":1:new.txt"]), /fatal|does not exist|exists on disk/);
+    assert.equal(gitIn(addRepo, ["show", ":2:new.txt"]), "feature\n");
+    assert.equal(gitIn(addRepo, ["show", ":3:new.txt"]), "main\n");
+
+    const deleteRepo = join(tmp, "modify-delete");
+    initRepo(deleteRepo);
+    writeFileSync(join(deleteRepo, "old.txt"), "base\n");
+    commitAll(deleteRepo, "base");
+    gitIn(deleteRepo, ["checkout", "-q", "-b", "feature"]);
+    gitIn(deleteRepo, ["rm", "-q", "old.txt"]);
+    commitAll(deleteRepo, "feature deletes");
+    gitIn(deleteRepo, ["checkout", "-q", "main"]);
+    writeFileSync(join(deleteRepo, "old.txt"), "main\n");
+    commitAll(deleteRepo, "main modifies");
+    gitIn(deleteRepo, ["checkout", "-q", "feature"]);
+    gitFails(deleteRepo, ["merge", "main"]);
+
+    assert.equal(gitIn(deleteRepo, ["show", ":1:old.txt"]), "base\n");
+    assert.match(gitFails(deleteRepo, ["show", ":2:old.txt"]), /fatal|does not exist|exists on disk/);
+    assert.equal(gitIn(deleteRepo, ["show", ":3:old.txt"]), "main\n");
+  });
 });
 
 test("P1 Sync: transformText applies PES policy to pristine upstream inputs", () => {
@@ -264,6 +412,7 @@ test("P1 Sync: full regeneration preserves policy overlays, attribution, and sta
       ["skills/automate-me/SKILL.md", /sequentially \(`max_active_workers: 1`/],
     ]) assert.match(read(path), expected, path);
     assert.match(read("skills/pes-mode/SKILL.md"), /Publish it with the \*\*PR visual evidence\*\* skill/);
+    assert.ok(PRESERVED_FILES.includes("plugins/pes/skills/fix-merge-conflicts/SKILL.md"));
     for (const rel of PRESERVED_FILES.filter((path) => path.startsWith("plugins/pes/"))) {
       assert.equal(read(rel.slice("plugins/pes/".length)), readFileSync(join(ROOT, rel), "utf8"), rel);
     }
