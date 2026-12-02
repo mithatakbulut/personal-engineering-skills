@@ -427,6 +427,8 @@ export function validateManifest(manifest, { allowed } = {}) {
       if (entry.scope?.type !== "opaque") throw new Error(`${label}: invalid opaque scope for ${rel}`);
     } else if (entry.scope?.type === "json") {
       throw new Error(`${label}: invalid JSON scope for ${rel}`);
+    } else if (entry.scope?.type === "opaque") {
+      throw new Error(`${label}: invalid opaque scope for ${rel}`);
     }
     validateState(label, entry.state);
     if (allowed && !allowed.has(resolve(entry.path))) throw new Error(`${label}: not a managed PES path in this installation`);

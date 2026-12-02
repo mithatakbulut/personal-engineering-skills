@@ -2105,6 +2105,7 @@ test("P1 Lock: concurrent stale takeovers never overlap the critical section", a
     const events = join(tmp, "events.log");
     const lock = join(tmp, ".pes-home.lock");
     writeFileSync(lock, JSON.stringify({ pid: 999999999, at: new Date(0).toISOString() }), { mode: 0o600 });
+    writeFileSync(`${lock}.reclaim`, JSON.stringify({ pid: 999999998, at: new Date(0).toISOString() }), { mode: 0o600 });
     const module = pathToFileURL(join(ROOT, "tools/install/lock.mjs")).href;
     const script = `
       import { appendFileSync } from "node:fs";

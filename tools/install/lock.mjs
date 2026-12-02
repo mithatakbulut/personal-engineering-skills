@@ -65,59 +65,39 @@ function replace(lock) {
   }
 }
 
-// Move a file back only if the destination is still absent. `rename` would
-// silently replace a live lock with the entry we moved.
-function restoreExclusive(source, destination) {
-  try {
-    copyFileSync(source, destination, constants.COPYFILE_EXCL);
-  } catch {
-    return false;
-  }
-  rmSync(source, { force: true });
-  return true;
-}
-
-// Only one process may reclaim a stale lock. The guard is a separate
-// exclusive file; a live guard is never removed by age.
+// Guard takeover is serialized by a meta guard that is never auto-reclaimed.
+// A stale meta guard therefore fails closed instead of allowing two guard
+// takeovers. Lock and guard replacement use an atomic rename over the existing
+// path, so there is no free window for a contender to slip into.
 function claimReclaim(lock) {
   const guard = `${lock}.reclaim`;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  try {
+    create(guard);
+    return true;
+  } catch (err) {
+    if (err?.code !== "EEXIST") throw err;
+  }
+  if (!stale(owner(guard))) return false;
+  const meta = `${guard}.claim`;
+  try {
+    create(meta);
+  } catch (err) {
+    if (err?.code === "EEXIST") return false;
+    throw err;
+  }
+  try {
+    if (!stale(owner(guard))) return false;
+    replace(guard);
+    return true;
+  } finally {
     try {
-      create(guard);
-      return true;
-    } catch (err) {
-      if (err?.code !== "EEXIST") throw err;
-      const info = owner(guard);
-      if (!stale(info)) return false;
-      const aside = `${guard}.stale-${process.pid}-${randomUUID()}`;
-      try {
-        renameSync(guard, aside);
-      } catch (moveError) {
-        if (moveError?.code === "ENOENT") continue;
-        throw moveError;
-      }
-      if (!sameOwner(owner(aside), info)) {
-        restoreExclusive(aside, guard);
-        return false;
-      }
-      try {
-        create(guard);
-      } catch (createError) {
-        rmSync(aside, { force: true });
-        if (createError?.code === "EEXIST") return false;
-        throw createError;
-      }
-      rmSync(aside, { force: true });
-      return true;
+      if (JSON.parse(readFileSync(meta, "utf8")).pid === process.pid) rmSync(meta, { force: true });
+    } catch {
+      // Meta guard already removed or replaced.
     }
   }
-  return false;
 }
 
-const sameOwner = (a, b) => a.validPid === b.validPid && a.pid === b.pid && a.at === b.at;
-
-// Acquire `dir/name` and return an idempotent release. A stale lock is moved
-// aside before creation, so two recoveries cannot both win the rename.
 export function acquireLock(dir, name) {
   const lock = join(dir, name);
   for (let attempt = 0; ; attempt++) {
@@ -139,7 +119,7 @@ export function acquireLock(dir, name) {
         const guard = `${lock}.reclaim`;
         try {
           // Re-read under the guard; a live owner that appeared after our first
-          // read is never moved aside.
+          // read is never replaced.
           const again = owner(lock);
           if (!stale(again)) {
             if (attempt >= LOCK_TRIES) {
