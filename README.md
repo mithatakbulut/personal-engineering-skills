@@ -11,7 +11,9 @@ node tools/install.mjs install
 node tools/install.mjs doctor
 ```
 
-Then configure your model sheet in a T3 Code session:
+For a quick edit in a native T3 side chat, enter `/side Configure PES models` (or `/btw Configure PES models`). Ask for a role or panel change, or say “revert the last change”.
+
+For full setup in a T3 Code session:
 - Antigravity / Claude Code: `/pes:pes-setup`
 - Codex: `$pes:pes-setup`
 

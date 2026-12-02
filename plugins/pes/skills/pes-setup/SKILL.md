@@ -7,6 +7,19 @@ description: Configure which T3 provider and model pes uses per role and at what
 
 Write the model sheet, `~/.config/pes/models.md` (`$XDG_CONFIG_HOME/pes/models.md` when that is set), one per machine. It sets pes's T3 provider and model per role, and every pes skill reads it before it dispatches.
 
+## Native side chat and quick edit
+
+In T3 Code, the user can enter `/side Configure PES models` (or `/btw Configure PES models`) in the composer. T3 opens the side chat; do not attempt to open it with a tool or frontend API. This request activates this skill directly, not pes-mode or an engineering playbook. Configuration is handled in this chat without delegation.
+
+Use quick edit for a request to inspect or change specific assignments, including the side-chat prompt above. Use full setup below only when the user asks for full setup, a budget-wide change, or initial setup. In quick edit:
+
+1. Call `orchestrator_capabilities` and search for requested or existing model IDs omitted from its short list. Show the runnable provider instances, models and their supported reasoning options, and the current role assignments. Read the sheet fresh; if it is missing, explain that full setup is needed. Do not migrate, normalize, or remove unrelated lines.
+2. Interpret natural-language changes to a role, including adding, removing, replacing, or reordering entries in `interrogate reviewers`, `arena runners`, and `arena cross-judge pool`. Preserve all other bytes, including comments, budget, and session hook. Ask only if the intended role or target is ambiguous. Follow the panel and vendor rules in step 3(c), and never invent a model, provider, or option. Do not change a running worker.
+3. Copy the current sheet to a baseline temp file, construct a candidate from that baseline, and obtain a fresh catalog as in step 4. Run `node <plugin root>/skills/pes-setup/scripts/t3-sheet.mjs <candidate> <catalog.json>`. Resolve every problem without silently changing unrelated configuration; if an unrelated existing line or default fails validation, explain and ask the user how to proceed. Node and successful validation are required before saving.
+4. Save with `node <plugin root>/skills/pes-setup/scripts/save-sheet.mjs save <sheet> <baseline> <catalog.json> <candidate>`. It checks the baseline again, validates, and atomically replaces the sheet while retaining the prior version as `<sheet>.previous`. If the sheet changed, reload and reapply the requested edit. Report the changed assignments. On “revert the last change”, copy the current sheet as the baseline, build a fresh catalog including the previous sheet's targets, and run `node <plugin root>/skills/pes-setup/scripts/save-sheet.mjs revert <sheet> <baseline> <catalog.json>`. Revert validates the prior version and swaps it with the current one. If validation fails, leave the sheet unchanged and explain why. The previous file is recovery history, not an active configuration source.
+
+The helper uses a sibling lock directory; if an interrupted process leaves `<sheet>.lock`, verify no save is running before removing it. Future delegations reload the sheet; existing workers keep their original model.
+
 ## Steps
 
 ### 1. Detect available models
@@ -46,11 +59,11 @@ Every other value is the user's choice and stays, including every `inherit-paren
 
 ### 4. Validate
 
-Write the candidate to a temp file. Call `orchestrator_capabilities` again and save its result to a temp file as `{"providers": [...]}`, copying verbatim the entry of every provider instance the candidate or the defaults name. Its list is short, so add to each provider's `models` every model the candidate or the defaults name that it omits, as `search` with that model's ID returns it. Run `node <plugin root>/skills/pes-setup/scripts/t3-sheet.mjs <candidate> <catalog.json>`, where `<plugin root>` is the directory that holds this plugin's `skills/`, and fix every line it prints. Every entry's reasoning option must be at `xhigh` or below. If `node` is missing, check each entry against the catalog by reading, and say so. A role with no line runs on its default, so add a line for any role whose default this machine cannot run.
+Write the candidate to a temp file. Call `orchestrator_capabilities` again and save its result to a temp file as `{"providers": [...]}`, copying verbatim the entry of every provider instance the candidate or the defaults name. Its list is short, so add to each provider's `models` every model the candidate or the defaults name that it omits, as `search` with that model's ID returns it. Run `node <plugin root>/skills/pes-setup/scripts/t3-sheet.mjs <candidate> <catalog.json>`, where `<plugin root>` is the directory that holds this plugin's `skills/`, and fix every line it prints. Every entry's reasoning option must be at `xhigh` or below. Node and a successful validator run are required before saving. A role with no line runs on its default, so add a line for any role whose default this machine cannot run.
 
 ### 5. Write the sheet
 
-Overwrite the sheet with the candidate, creating its directory and writing through any symlink at its path (resolve it with `realpath`). The candidate carries the `# defaults: 3` line and a `# budget` line with the chosen label and the effort that label names. If a different file is already there, run the checker on it and ask before you replace it. Overwrite the whole file so re-runs stay idempotent. Then replace `pes-models.md` in the host's config directory with a link to the sheet (`ln -sf`), so an older pes reads the same sheet. Step 2 already read what it held. On Codex, remove any pes model rows an earlier setup pasted into `<codex-home>/AGENTS.md`. With every default kept, the sheet reads:
+Save the validated candidate atomically with `save-sheet.mjs save <sheet> <baseline> <catalog.json> <candidate>`. Use a copy of the sheet read in step 2 as the baseline, or `-` if it was absent. The helper follows an existing sheet symlink and rejects a concurrent change. The candidate carries the `# defaults: 3` line and a `# budget` line with the chosen label and the effort that label names. If a different file is already there, run the checker on it and ask before you replace it. The candidate contains the whole file so re-runs stay idempotent. Then replace `pes-models.md` in the host's config directory with a link to the sheet (`ln -sf`), so an older pes reads the same sheet. Step 2 already read what it held. On Codex, remove any pes model rows an earlier setup pasted into `<codex-home>/AGENTS.md`. With every default kept, the sheet reads:
 
 ```markdown
 # pes model configuration (T3). One line per role. Delete a line to fall back to the skill default.
@@ -71,7 +84,7 @@ session hook: on
 
 ### 6. Confirm
 
-Tell the user the sheet was written and that it applies to new sessions. Re-running this skill updates it.
+Tell the user the sheet was written and that it applies to future delegations, including in active coordinators; running workers retain their model. Re-running this skill updates it.
 
 ### 7. Offer a verification skill (optional)
 

@@ -38,6 +38,7 @@ PES (`pes:pes-mode`) is the **default engineering workflow** across Antigravity,
 
 ## 4. Changing Model Assignments
 
+- **Native side chat**: Enter `/side Configure PES models` (or `/btw Configure PES models`) in the T3 composer. The side chat uses `pes-setup` to show live providers, models, reasoning options, and current assignments. Ask, for example, “set bug-fix to codex/<model> with high reasoning”, “add <provider>/<model> to arena runners”, or “revert the last change”. Quick edits preserve unrelated settings, validate before an atomic save, and apply to future delegations, including in an active coordinator. Running workers keep their original model. The recovery copy is `models.md.previous`; the active source remains `models.md`.
 - **Interactive**: Run `/pes:pes-setup` (Antigravity) or `$pes:pes-setup` (Codex) in a T3 thread. It queries `orchestrator_capabilities` and updates `~/.config/pes/models.md`.
 - **Manual**: Edit `~/.config/pes/models.md` and validate with `node plugins/pes/skills/pes-setup/scripts/t3-sheet.mjs ~/.config/pes/models.md <catalog.json>`. Never use `claudeAgent/*` while `claudeAgent` is disabled in T3.
 
