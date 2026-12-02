@@ -4,7 +4,7 @@
 
 PES is a derivative distribution maintained by PES Maintainers. It inherits its engineering skills, playbooks, and agents from Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack) and Cursor's [cursor-team-kit](https://github.com/cursor/plugins/tree/main/cursor-team-kit) and [thermos](https://github.com/cursor/plugins/tree/main/thermos). Its T3 workflows and installer build on Christian Bager Bach Houmann's [t3-pstack](https://github.com/chhoumann/t3-pstack), which incorporates work from Michael Denyer's [pstack-claude](https://github.com/michael-denyer/pstack-claude) and Sergey Chilingaryan's [jutsu](https://github.com/sergchil/jutsu).
 
-PES adds the [policy overlay](config/policy.md), which defaults to one active worker (`max_active_workers: 1`), disables adaptive effort (`# adaptive effort: off`), forbids automatic fallback after a configured model is rejected, and stops PR delivery at `PR_READY` unless you authorize a merge. PES bundles the `file-pr`, `leaving-pr-comments`, and `babysit-pr` skills from [tstack](https://github.com/t3dotgg/tstack). It also adds [upstream sync](tools/sync-upstream.mjs), [distribution validation](tools/validate-pes.mjs), installer `uninstall`, and rollback hardening.
+PES adds the [policy overlay](config/policy.md), which defaults to one active worker (`max_active_workers: 1`), disables adaptive effort (`# adaptive effort: off`), forbids automatic fallback after a configured model is rejected, and stops PR delivery at `PR_READY` unless you authorize a merge. PES bundles the `file-pr`, `leaving-pr-comments`, and `babysit-pr` skills from [tstack](https://github.com/t3dotgg/tstack). Its `pr-visual-evidence` skill captures real before/after screenshots, short recordings, terminal or API output, and benchmark results, then publishes them through GitHub's native attachment store without committing media. It also adds [upstream sync](tools/sync-upstream.mjs), [distribution validation](tools/validate-pes.mjs), installer `uninstall`, and rollback hardening.
 
 ## Quick Start
 
@@ -35,6 +35,7 @@ Upstream pins live in [upstream.lock.yaml](upstream.lock.yaml). Maintainers can 
 node tools/sync-upstream.mjs --t3-pstack <path> --tstack <path>
 node tools/validate-pes.mjs
 node --test tools/test-hardening.mjs
+node --test plugins/pes/skills/pr-visual-evidence/scripts/evidence.test.mjs
 ```
 
 `node tools/verify-upstream.mjs` fetches the pinned commits itself, regenerates twice in disposable checkouts, validates the result, and fails if the committed managed output differs. CI (`.github/workflows/ci.yml`) runs it on every pull request and on `main`. Offline tests use curated excerpts, so only this command proves the output came from the pinned upstream.

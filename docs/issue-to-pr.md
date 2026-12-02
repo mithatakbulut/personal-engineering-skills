@@ -32,7 +32,7 @@ Use project-defined commands and verification skill, with isolated fixtures and 
 
 ### 6. File and monitor PR
 
-Create/update one PR on the intended branch, checking existing PRs before retry. Use problem-focused title/body with issue link, behavior change, rationale, verified checks and residual risks. If local validation succeeds but remote CI requires a pushed branch, open a draft PR and wait for required checks; do not represent draft as ready. Read actual CI result and unresolved review threads for current head SHA. Fix genuine findings within budget and rerun invalidated checks. Prefer existing pstack or selected tstack babysitting behavior; no automatic merge. Stop at PR_READY or explicit BLOCKED/NEEDS_HUMAN. Do not auto-resolve genuine reviewer objections without evidence.
+Create/update one PR on the intended branch, checking existing PRs before retry. Use problem-focused title/body with issue link, behavior change, rationale, verified checks and residual risks. For a user-facing change, run the `pr-visual-evidence` skill and attach real before/after screenshots or a short recording through GitHub's native attachment store; never commit media or fabricate an attachment URL. If native attachment is unavailable, publish the text evidence and state the limitation. If local validation succeeds but remote CI requires a pushed branch, open a draft PR and wait for required checks; do not represent draft as ready. Read actual CI result and unresolved review threads for current head SHA. Fix genuine findings within budget and rerun invalidated checks. Prefer existing pstack or selected tstack babysitting behavior; no automatic merge. Stop at PR_READY or explicit BLOCKED/NEEDS_HUMAN. Do not auto-resolve genuine reviewer objections without evidence.
 
 ## Acceptance contract example
 
@@ -46,6 +46,7 @@ Base: <sha>
 Candidate / PR head: <sha>
 Acceptance: AC-1 PASS (check-id), AC-2 PASS (check-id)
 Regression: <command, exit status, evidence reference>
+Visual evidence: <before/after artifact URLs, or N/A with reason>
 Independent review: <thread/run ID, unresolved blockers>
 CI: <check URL, head SHA, state>
 Unknowns / exceptions: <explicit>

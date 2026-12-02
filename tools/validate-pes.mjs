@@ -167,6 +167,19 @@ for (const [file, expectedReferences] of [
 // 3. Skill frontmatter & stale-branding check
 const STALE = /\b(t3-pstack|poteto-mode|setup-pstack|poteto-help|poteto-agent|pstack-models\.md)\b/;
 const skillsDir = join(PLUGIN, "skills");
+
+// Playbooks referenced by the delivery path. If an upstream change deletes one,
+// regeneration must fail here instead of silently shipping a broken route.
+for (const playbook of [
+  "opening-a-pr.md", "feature.md", "bug-fix.md", "visual-parity.md",
+  "perf-issue.md", "refactoring.md", "autonomous-run.md", "autopilot-stack.md",
+  "shipping.md", "babysit.md",
+]) {
+  requiredFile(PLUGIN_REL + "/skills/pes-mode/playbooks/" + playbook);
+}
+requiredFile(PLUGIN_REL + "/skills/pr-visual-evidence/scripts/evidence.mjs");
+requiredFile(PLUGIN_REL + "/skills/pr-visual-evidence/scripts/evidence.test.mjs");
+
 const skills = readdirSync(skillsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
 
 for (const name of skills) {
