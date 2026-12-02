@@ -2,7 +2,7 @@
 
 **You own the design. Plan, review, verify.** Delegate implementation. Stay in the lead.
 
-1. Trace the affected subsystem.
+1. Trace the affected subsystem. Before the first edit, capture the baseline for any existing user-visible behavior you are about to change, following the **PR visual evidence** skill (`../pr-visual-evidence/SKILL.md`): record the base SHA, drive the same flow on that base, and keep the before artifact untouched.
 2. `architect` for the shape.
 3. Write the throughput checkpoint as four todo items. A dimension that genuinely does not apply (single file, no fan-out) keeps its item with `n/a: <reason>` rather than being dropped:
    - **Blocking first steps.** Gates run before fan-out.

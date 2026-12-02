@@ -46,6 +46,7 @@ PES (`pes:pes-mode`) is the **default engineering workflow** across Antigravity,
 
 - In a new or unverified repository, ask the coordinator to run `/pes:create-verification-skill` (or read `plugins/pes/skills/create-verification-skill/SKILL.md`).
 - When the app's behavior or feature map drifts, run `/pes:maintain-verification-skill`.
+- When a PR changes a user-visible surface, `pes-mode` uses `pr-visual-evidence` (`plugins/pes/skills/pr-visual-evidence/SKILL.md`) to capture a baseline before implementation, capture the candidate on the same flow, and publish the evidence into the PR. It needs `gh` 2.99 or newer for `--attach`; without it, the text portion is published with an explicit limitation.
 
 ## 6. Invoking Independent Review
 

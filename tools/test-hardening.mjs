@@ -36,7 +36,7 @@ import { writeAtomic } from "./install/common.mjs";
 import { doctorKiro, installKiro } from "./install/kiro.mjs";
 import { uninstallPes } from "./install/uninstall.mjs";
 import { hookDigest } from "./plugin.mjs";
-import { transformText } from "./sync-upstream.mjs";
+import { PRESERVED_FILES, transformText } from "./sync-upstream.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const PLUGIN_ROOT = join(ROOT, "plugins", "pes");
@@ -130,6 +130,9 @@ function assertPolicy(pluginRoot) {
 
   const openingPr = readFileSync(join(pluginRoot, "skills/pes-mode/playbooks/opening-a-pr.md"), "utf8");
   assert.doesNotMatch(openingPr, /Before you commit, merge, or deploy/);
+  assert.match(openingPr, /PR visual evidence/);
+  const feature = readFileSync(join(pluginRoot, "skills/pes-mode/playbooks/feature.md"), "utf8");
+  assert.match(feature, /capture the baseline for any existing user-visible behavior/);
 }
 
 function assertHookPolicy(hook) {
@@ -183,10 +186,7 @@ test("P1 Sync: full regeneration preserves policy overlays, attribution, and sta
       "LICENSE-cursor-team-kit",
       "LICENSE-thermos",
       // PES-owned files the sync preserves rather than regenerates.
-      "plugins/pes/README.md",
-      "plugins/pes/skills/pes-setup/scripts/save-sheet.mjs",
-      "plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs",
-      "tools/install/antigravity.mjs",
+      ...PRESERVED_FILES,
     ];
     for (const rel of copied) {
       mkdirSync(dirname(join(checkout, rel)), { recursive: true });
@@ -225,13 +225,23 @@ test("P1 Sync: full regeneration preserves policy overlays, attribution, and sta
     assert.match(read("skills/pes-setup/SKILL.md"), /save-sheet\.mjs save/);
     assert.doesNotMatch(read("skills/pes-setup/SKILL.md"), /Overwrite the sheet with the candidate/);
     for (const [path, expected] of [
-      ["skills/pes-mode/playbooks/feature.md", /interrogate` before opening a PR/],
+      ["skills/pes-mode/playbooks/feature.md", /capture the baseline for any existing user-visible behavior/],
+      ["skills/pes-mode/playbooks/bug-fix.md", /Preserve that reproduced state as the before artifact/],
+      ["skills/pes-mode/playbooks/visual-parity.md", /publish the pair through the \*\*PR visual evidence\*\* skill/],
+      ["skills/pes-mode/playbooks/perf-issue.md", /publish the before and after results/],
+      ["skills/pes-mode/playbooks/refactoring.md", /If the refactor has a user-visible surface/],
+      ["skills/pes-mode/playbooks/opening-a-pr.md", /run the \*\*PR visual evidence\*\* skill/],
+      ["skills/create-verification-skill/SKILL.md", /PR evidence:/],
       ["skills/pes-mode/playbooks/eval.md", /sequentially by default/],
       ["skills/pes-mode/playbooks/hillclimb.md", /test them sequentially by default/],
       ["skills/figure-it-out/SKILL.md", /execute independent units sequentially/],
       ["skills/recall/SKILL.md", /Dispatch one investigator per source sequentially/],
       ["skills/automate-me/SKILL.md", /sequentially \(`max_active_workers: 1`/],
     ]) assert.match(read(path), expected, path);
+    assert.match(read("skills/pes-mode/SKILL.md"), /Publish it with the \*\*PR visual evidence\*\* skill/);
+    for (const rel of PRESERVED_FILES.filter((path) => path.startsWith("plugins/pes/"))) {
+      assert.equal(read(rel.slice("plugins/pes/".length)), readFileSync(join(ROOT, rel), "utf8"), rel);
+    }
 
     const installer = (rel) => readFileSync(join(checkout, "tools", rel), "utf8");
     assert.match(installer("install.mjs"), /await uninstallPes/);
