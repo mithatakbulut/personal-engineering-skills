@@ -1,6 +1,6 @@
 # PES MVP validation report
 
-**Version `0.1.0` · active report · candidate `7d8d4d3` (code)**
+**Version `0.1.0` · active report · corrective candidate `3d433e2` (code)**
 **Base:** `1c268fca935e63306dfbbaa77a94c51188765b15` (`main`)
 **Scope:** MVP safety hardening, installer identity, policy consistency,
 distribution simplification, tests/CI, and documentation. No merge, release,
@@ -17,11 +17,11 @@ installation was not touched.
 | Item | Value |
 |---|---|
 | Baseline SHA | `1c268fca935e63306dfbbaa77a94c51188765b15` |
-| Code candidate | `7d8d4d3f08167c3f48da118364563874777aad91` |
+| Code candidate | `3d433e2ebb8a6dae7aeb6dd6aeda79bd78a934bc` |
 | Version | `0.1.0` (unchanged; see §7) |
 | Baseline local checks | validator PASS, hardening 30/30 PASS |
-| Final local checks | validator PASS, hardening 59/59 PASS, sheet 3/3 PASS, statechart 403/491 PASS (88 skipped without Java/Lean/TLA+), watch-pr 106/106 PASS, pinned upstream PASS |
-| CI | [run 46965485243](https://github.com/mithatakbulut/personal-engineering-skills/actions/runs/46965485243) on `7d8d4d3`; jobs: distribution 3×, upstream, statechart, watch-pr, Windows |
+| Final local checks | validator PASS, hardening 73/73 PASS, sheet 3/3 PASS, statechart 403/491 PASS (88 skipped without Java/Lean/TLA+), watch-pr 106/106 PASS, pinned upstream PASS |
+| CI | [run 46977704482](https://github.com/mithatakbulut/personal-engineering-skills/actions/runs/46977704482) on `3d433e2`; final job status is checked before delivery |
 
 No user data, provider credential, real model sheet, or global installation was
 read or written. All tests run in disposable temporary directories.
@@ -91,7 +91,7 @@ All commands ran on the candidate tree unless noted.
 | Command | Result |
 |---|---|
 | `node tools/validate-pes.mjs` | PASS: 70 skills, version 0.1.0, zero stale identifiers or broken links |
-| `node --test tools/test-hardening.mjs` | PASS: 59/59, 0 fail, 0 skipped |
+| `node --test tools/test-hardening.mjs` | PASS: 73/73, 0 fail, 0 skipped |
 | `node --test plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs` | PASS: 3/3 |
 | `npm ci --prefix tests/statechart && node --disable-warning=ExperimentalWarning --test tests/statechart/*.test.ts` | PASS: 403/491, 0 fail, 88 skipped (Java/Lean/TLA+ unavailable) |
 | `bun install --frozen-lockfile && bun test watch-pr` (Bun 1.4.5) | PASS: 106/106 |
@@ -127,7 +127,45 @@ here and is marked unverified in the capability matrix.
 - **Version:** `0.1.0` remains. Content identity, not the version string, makes
   same-version repairs work. No tag or release was published.
 
-## 6. Independent review
+## 6. Corrective pass (reviewed head `d7e7614`)
+
+A narrowly scoped pass rechecked five remaining findings against the reviewed
+head, reproduced each with the production modules in disposable directories,
+added failing regressions before the fix, and left the architecture, watcher
+split, distribution layout, and upstream pins unchanged.
+
+| ID | Severity | Status | Evidence |
+|---|---|---|---|
+| C1 single-path ownership | P1 | FIXED | `singlePathOwned` in `tools/backup.mjs` requires the exact generated Kiro hook, a recorded Kiro hook hash, the expected sheet link, or the expected OpenCode/Kiro skill link before removing or replacing a single path. User hooks, regular model-sheet files, and foreign links are preserved. Test "single path: a user-created Kiro hook..." and "foreign model-sheet link" |
+| C2 credential minimization | P1 | FIXED | Scoped JSON stores only sanitized PES-owned values; credential-shaped keys and values (URL userinfo, common token prefixes) become markers, and restore preserves the current secret while reverting PES's non-secret fields. Opaque Codex config stores only its SHA-256/mode fingerprint, no payload. Synthetic-secret test greps the entire backup directory and output |
+| C3 Kiro rollback coverage | P1 | FIXED | `pesPaths` records every shipped Kiro skill link as present or absent, plus existing links; a failed-install rollback removes verified new PES links and hooks while preserving a foreign link and a custom skill. Test "failed install removes only verified PES links and hooks" |
+| C4 lock lifecycle | P2 | FIXED | A valid live PID is never reclaimed by age; stale takeover is serialized by an exclusive reclaim guard plus a never-reclaimed meta guard, and replaces the lock atomically with no free path window. A stale meta guard now fails with an actionable removal instruction instead of a silent block. Release only deletes the lock with our PID. Install, uninstall, backup, and restore share `.pes-home.lock` for each home, acquired in sorted order. Tests "active owner is not reclaimed", "release never deletes a lock another owner acquired", "live reclaim guard", "stale reclaim meta guard", "concurrent stale takeovers", and "backup waits for the home lock" |
+| C5 filesystem identity | P2 | FIXED | Antigravity uninstall checks entry type, symlink targets, hashes, and modes before removal; legacy uninstall also checks source modes; install snapshots and Kiro copy fingerprints include modes. Test "Antigravity preserves a mode change and a symlink entry" |
+
+A second focused review found three remaining blockers in the first corrective
+commit: value-embedded secrets (URL userinfo) still reached the manifest,
+stale-lock takeover could move a newly created live lock, and an edited manifest
+could inject arbitrary scoped JSON keys. A third review found that omitting the
+`scope` field on a known file re-opened the injection, and that the guard
+takeover still had a content-based race. All are fixed here: credential
+scanning covers values (userinfo, query tokens, common prefixes), scoped files
+must declare their exact known scope, `scoped.values` must match it (with
+`__proto__`/`constructor`/`prototype` rejected), guard takeover is serialized by
+a never-reclaimed meta guard, and stale locks are replaced atomically with no
+free path. A fourth review reproduced the concurrent stale-lock and stale-guard
+case with eight children and approved the protocol; the only remaining note was
+the deliberate fail-closed stale meta guard, which now has an actionable error
+and a regression. The new regressions fail on the reviewed heads and pass on
+this candidate. Upstream regeneration still reproduces the committed managed tree,
+including the preserved `kiro.mjs` and the deterministic `install.mjs` overlay.
+
+Operational limit: the PES home lock orders PES commands only. A provider
+process that is already writing its own home does not take it, so pause or close
+the affected provider before a genuinely safe restore. This is documented in
+`tools/backup.mjs` and in §7.
+
+## 7. Independent review
+
 
 Two independent read-only reviews examined the actual diff.
 
@@ -150,7 +188,7 @@ No unresolved confirmed P0/P1 remains. A moved dotfiles symlink created after
 the backup now reports `FAILED` rather than silently following it; that is the
 intended containment policy.
 
-## 7. Readiness
+## 8. Readiness
 
 | Criterion | Status | Basis |
 |---|---|---|
@@ -163,13 +201,13 @@ intended containment policy.
 | `MODEL_CONFIGURATION_VERIFIED` | YES | Grammar/catalog/save/revert/lock tests; live selection unverified |
 | `PROVIDER_RUNTIME_VERIFIED` | UNVERIFIED | No live provider smoke in this environment |
 | `SECURITY_REVIEW_COMPLETE` | YES | Two independent reviews plus negative tests |
-| `CI_VERIFIED` | YES | Run `46965485243` on `7d8d4d3`: all jobs succeeded |
+| `CI_VERIFIED` | Pending | Final corrective head must be green before delivery |
 | `MVP_READY` | YES (operational scope) | All deterministic gates above; live provider smoke explicitly unverified |
 | `GLOBAL_UPDATE_READY` | PARTIAL | Safe lifecycle and CI; owner approval still required |
 | `GLOBAL_INSTALLATION_UNCHANGED` | YES | No global path was read or written; all work isolated |
 | `ENGINEERING_EFFECTIVENESS_DEMONSTRATED` | UNVERIFIED | Benchmark intentionally not run in this pass |
 
-## 8. Next action
+## 9. Next action
 
 After the PR's required checks are green on the exact head, the owner can run the
 controlled global update with a private backup:
