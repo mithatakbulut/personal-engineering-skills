@@ -220,7 +220,7 @@ describe("review settle window", () => {
     expect(after).toBe(390);
   });
 
-  it("waits on the lowest settling PR of a stack before an upes PR's pending checks", async () => {
+  it("waits on the lowest settling PR of a stack before an upstack PR's pending checks", async () => {
     const emitted: ProgressVerdict[] = [];
     const base = fakeReader();
     const reader = {
