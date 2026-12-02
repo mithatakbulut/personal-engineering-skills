@@ -30,3 +30,5 @@ See the [third-party notices](THIRD_PARTY_NOTICES.md) for the original authors, 
 - [cursor-team-kit](LICENSE-cursor-team-kit)
 - [thermos](LICENSE-thermos)
 - [tstack](LICENSE-tstack)
+
+PES reports planned implementation progress at meaningful checkpoints using the native task list and a deterministic reporting helper. See [live progress](skills/pes-mode/scripts/live-progress/README.md) for verification requirements, recovery, and runtime limits.

@@ -188,6 +188,7 @@ test("P1 Sync: transformText applies PES policy to pristine upstream inputs", ()
   assert.match(mode, /narrowly scoped to the specific PR\(s\)/);
   assert.match(mode, /No automatic model fallback by default/);
   assert.match(mode, /max_active_workers: 1/);
+  assert.match(transformText("\n## Playbooks\n", "skills/pes-mode/SKILL.md"), /## Live progress/);
   assert.match(mode, /mid-turn or to confirm terminal status and no pending child runs/);
 });
 
