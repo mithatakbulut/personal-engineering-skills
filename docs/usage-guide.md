@@ -10,7 +10,7 @@ Quick reference for **PES `0.1.0`** (`plugins/pes/` + `config/policy.md`).
 | **Codex** | `$pes:pes-mode`, `$pes:pes-setup`, `$pes:pes-help`, `$pes:interrogate`, `$pes:arena`, `$pes:swarm` | `$pes:file-pr`, `$pes:leaving-pr-comments`, `$pes:babysit-pr` |
 | **OpenCode** | Pass explicit absolute paths to `plugins/pes/skills/<name>/SKILL.md` or `pes-mode/worker.md` in `delegate_task` briefs | `file-pr`, `leaving-pr-comments`, `babysit-pr` (when linked in `~/.config/opencode/skills/`) |
 
-*(Note: `pes-mode` routes internally to 70 bundled skills including `architect`, `tdd`, `how`, `why`, `blast-radius`, `create-verification-skill`, `maintain-verification-skill`, `thermo-nuclear-review`, and 24 `principle-*` leaves.)*
+*(Note: `pes-mode` routes internally to 71 bundled skills including `architect`, `tdd`, `how`, `why`, `blast-radius`, `create-verification-skill`, `maintain-verification-skill`, `pr-visual-evidence`, `thermo-nuclear-review`, and 24 `principle-*` leaves.)*
 
 ## 2. Default Engineering Workflow (Automatic Activation)
 
