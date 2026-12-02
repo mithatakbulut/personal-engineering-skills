@@ -585,7 +585,14 @@ export function renderSection(manifest, options = {}) {
     const ref = artifactReference(artifact, urls);
     if (!ref) continue;
     const title = artifact.role === "demo" ? "Demo" : artifact.label;
-    lines.push(`### ${title}`, "", `![${escapeAlt(artifact.alt)}](${ref})`, "");
+    const isVideo = VIDEO_EXTENSIONS.has(extname(artifact.file || "").toLowerCase());
+    if (isVideo) {
+      lines.push(`### ${title}`, "");
+      if (urls?.get(artifact.id)) lines.push(ref, "");
+      else lines.push(`<!-- pes-evidence:video:${artifact.id} -->`, "", `![](${ref})`, "");
+    } else {
+      lines.push(`### ${title}`, "", `![${escapeAlt(artifact.alt)}](${ref})`, "");
+    }
     used.add(artifact.id);
   }
 
@@ -683,6 +690,12 @@ export function prEdit({ ghBin, repo, pr, bodyFile, attachments = [], cwd }) {
 
 function attachmentUrlFor(body, artifact) {
   if (!artifact.file) return null;
+  const isVideo = VIDEO_EXTENSIONS.has(extname(artifact.file).toLowerCase());
+  if (isVideo) {
+    const marker = escapeRegExp(artifact.id);
+    const pattern = new RegExp(`<!-- pes-evidence:video:${marker} -->\\s*(https://github\\.com/user-attachments/assets/[^\\s)<>]+)`);
+    return body.match(pattern)?.[1] || null;
+  }
   const alt = escapeRegExp(escapeAlt(artifact.alt));
   const pattern = new RegExp(`!\\[${alt}\\]\\((https://github\\.com/user-attachments/assets/[^)]+)\\)`);
   return body.match(pattern)?.[1] || null;

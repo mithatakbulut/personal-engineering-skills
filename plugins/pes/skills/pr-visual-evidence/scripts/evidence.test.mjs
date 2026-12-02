@@ -103,7 +103,8 @@ if (args[0] === "pr" && args[1] === "edit") {
     const name = basename(file);
     if (fail.has(name)) { failures.push(name); continue; }
     const url = "https://github.com/user-attachments/assets/" + createHash("sha1").update(name).digest("hex").slice(0, 32);
-    body = body.replace("](" + file + ")", "](" + url + ")");
+    const video = /\\.(webm|mp4|mov)$/i.test(name);
+    body = video ? body.replace("![](" + file + ")", url) : body.replace("](" + file + ")", "](" + url + ")");
     state.attachments[name] = url;
   }
   state.body = body;
