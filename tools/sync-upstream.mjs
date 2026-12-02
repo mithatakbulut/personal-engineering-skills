@@ -24,6 +24,9 @@ const LICENSES = ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos"];
 // fails when upstream moves and this list needs review.
 export const PRESERVED_FILES = [
   "plugins/pes/README.md",
+  "plugins/pes/skills/pes-mode/scripts/live-progress/progress.mjs",
+  "plugins/pes/skills/pes-mode/scripts/live-progress/progress.test.mjs",
+  "plugins/pes/skills/pes-mode/scripts/live-progress/README.md",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.mjs",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs",
   "tools/install/antigravity.mjs",
@@ -182,6 +185,10 @@ function applyPesOverlays(out, relPath) {
   );
 
   if (relPath === "skills/pes-mode/SKILL.md") {
+    out = out.replace(
+      "\n## Playbooks\n",
+      `\n## Live progress\n\nDuring planned implementation, keep the native task list as the authoritative plan, or the existing .audit checklist when no native task tool exists. Include all applicable verification and review gates in the plan. Supply at least one explicit final gate to the helper, even when verification is also a task. Mark a task completed only after its applicable verification passes and retain a concrete evidence reference. Add discovered tasks and reopen tasks when evidence is invalidated. Keep implemented but unverified work open.\n\nAt significant task completion, phase changes, blockers, scope changes, and entry to final verification, publish a concise intermediate assistant message headed PES Progress. At each opportunity when about 2–3 minutes have elapsed, report a meaningful change. Do not interrupt a tool call or end the turn to report. Never promise wall-clock updates while reasoning or a tool call blocks, or visibility when the host hides intermediate messages. Use native task UI alongside the message where available.\n\nFor each update, use the zero-dependency helper at scripts/live-progress/progress.mjs. Project the current authoritative plan and recorded evidence into its JSON input; this is a transient input, not a second plan. The helper rejects unsupported completed tasks, calculates the percentage, formats the message, and decides whether it should be emitted. Follow scripts/live-progress/README.md for the input, fallback checklist and publication cursor. Emit its message as assistant text when emit is true; only then retain its cursor as the last published cursor. Preserve the authoritative plan, evidence and publication cursor in the normal resume note or audit trail at compaction, interruption and handoff. On recovery, reconstruct from that source before reporting. Never infer progress or an ETA. If the source or evidence is unavailable, say progress is unknown and recover it rather than inventing a percentage.\n\n## Playbooks\n`,
+    );
     out = out.replace(
       "- PR status → the **Babysit** playbook. Landing a green stack → the **Shipping** playbook.",
       "- PR status → the **Babysit** playbook. Delivering a verified PR → **Opening a PR** or **Autopilot-stack** (`PR_READY` is the default delivery boundary; never implicitly merge, enable auto-merge, use merge queues, or push directly to the default branch).",
@@ -577,6 +584,7 @@ function main() {
 const REQUIRED_OVERLAYS = [
   ["plugins/pes/hooks/session-start-context.md", "Automatically activate `pes:pes-mode`"],
   ["plugins/pes/hooks/session-start-context.md", "matching playbook and leaf skills on demand"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "## Live progress"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "No automatic model fallback by default"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "mid-turn or to confirm terminal status and no pending child runs"],
   ["plugins/pes/skills/pes-setup/SKILL.md", "## Native side chat and quick edit"],

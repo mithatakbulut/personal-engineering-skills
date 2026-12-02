@@ -36,7 +36,7 @@ import { writeAtomic } from "./install/common.mjs";
 import { doctorKiro, installKiro } from "./install/kiro.mjs";
 import { uninstallPes } from "./install/uninstall.mjs";
 import { hookDigest } from "./plugin.mjs";
-import { transformText } from "./sync-upstream.mjs";
+import { PRESERVED_FILES, transformText } from "./sync-upstream.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const PLUGIN_ROOT = join(ROOT, "plugins", "pes");
@@ -161,6 +161,7 @@ test("P1 Sync: transformText applies PES policy to pristine upstream inputs", ()
   assert.match(mode, /narrowly scoped to the specific PR\(s\)/);
   assert.match(mode, /No automatic model fallback by default/);
   assert.match(mode, /max_active_workers: 1/);
+  assert.match(transformText("\n## Playbooks\n", "skills/pes-mode/SKILL.md"), /## Live progress/);
   assert.match(mode, /mid-turn or to confirm terminal status and no pending child runs/);
 });
 
@@ -183,10 +184,7 @@ test("P1 Sync: full regeneration preserves policy overlays, attribution, and sta
       "LICENSE-cursor-team-kit",
       "LICENSE-thermos",
       // PES-owned files the sync preserves rather than regenerates.
-      "plugins/pes/README.md",
-      "plugins/pes/skills/pes-setup/scripts/save-sheet.mjs",
-      "plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs",
-      "tools/install/antigravity.mjs",
+      ...PRESERVED_FILES,
     ];
     for (const rel of copied) {
       mkdirSync(dirname(join(checkout, rel)), { recursive: true });
