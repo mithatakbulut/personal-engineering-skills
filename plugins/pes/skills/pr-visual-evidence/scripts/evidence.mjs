@@ -257,6 +257,24 @@ export function validateManifest(manifest) {
   return true;
 }
 
+function resetPrivacy(manifest) {
+  manifest.privacy = { reviewed: false, reviewedAt: null, reviewer: null, acknowledgedPii: false };
+}
+
+export function setCandidate(manifest, sha) {
+  if (!hex40(sha)) throw new CliError("candidate needs --sha <40 character commit SHA>.", 2);
+  const next = String(sha).toLowerCase();
+  if (manifest.candidate === next) return { candidate: next, changed: false, removedArtifacts: 0, preservedBaseline: manifest.artifacts.filter((artifact) => artifact.role === "before").length };
+  const preserved = manifest.artifacts.filter((artifact) => artifact.role === "before");
+  const removedArtifacts = manifest.artifacts.length - preserved.length;
+  manifest.candidate = next;
+  manifest.artifacts = preserved;
+  manifest.verification = [];
+  manifest.limitations = [];
+  resetPrivacy(manifest);
+  return { candidate: next, changed: true, removedArtifacts, preservedBaseline: preserved.length };
+}
+
 function safeArtifactPath(dir, file) {
   const root = resolve(dir);
   const full = resolve(root, file);
@@ -395,6 +413,7 @@ export function addArtifact(dir, manifest, flags) {
   };
   if (existing) manifest.artifacts[manifest.artifacts.indexOf(existing)] = artifact;
   else manifest.artifacts.push(artifact);
+  resetPrivacy(manifest);
   return artifact;
 }
 
@@ -737,6 +756,11 @@ function writeBody(dir, name, body) {
   return file;
 }
 
+function restorePreviousBody({ ghBin, repo, pr, dir, body }) {
+  const previousFile = writeBody(dir, "pr-body.previous.md", body || "");
+  return prEdit({ ghBin, repo, pr, bodyFile: previousFile, cwd: dir });
+}
+
 export function publishEvidence(dir, options) {
   const { repo, pr, gh: ghBin, dryRun = false, textOnly = false, limitation } = options;
   if (!repo || !pr) throw new CliError("publish needs --repo owner/repository and --pr number.", 2);
@@ -795,6 +819,15 @@ export function publishEvidence(dir, options) {
   const attachments = media.map(attachSpec);
   const edit = prEdit({ ghBin, repo, pr, bodyFile, attachments, cwd: dir });
   const after = prView({ ghBin, repo, pr });
+  const afterBlock = evidenceBlock(after.body || "");
+  const sectionPresent = afterBlock.includes(`<!-- pes-evidence:start sha256:${digest} -->`);
+  if (media.length === 0 && (edit.status !== 0 || !sectionPresent)) {
+    restorePreviousBody({ ghBin, repo, pr, dir, body: current.body || "" });
+    const reason = edit.status !== 0
+      ? edit.stderr.trim() || "gh pr edit failed"
+      : "the evidence section is missing from the PR body";
+    throw new CliError(`Evidence publication failed: ${reason}. The previous PR body was restored.`, 1);
+  }
   const found = new Map();
   const failed = [];
   for (const artifact of media) {
@@ -804,6 +837,10 @@ export function publishEvidence(dir, options) {
   }
 
   if (failed.length === 0) {
+    if (!sectionPresent) {
+      restorePreviousBody({ ghBin, repo, pr, dir, body: current.body || "" });
+      throw new CliError("Evidence publication failed: the evidence section is missing from the PR body. The previous PR body was restored.", 1);
+    }
     return {
       status: textOnly ? "published-text-only" : "published",
       url: after.url || current.url,
@@ -813,8 +850,7 @@ export function publishEvidence(dir, options) {
   }
 
   if (found.size === 0) {
-    const previousFile = writeBody(dir, "pr-body.previous.md", current.body || "");
-    prEdit({ ghBin, repo, pr, bodyFile: previousFile, cwd: dir });
+    restorePreviousBody({ ghBin, repo, pr, dir, body: current.body || "" });
     throw new CliError(`Evidence upload failed: ${edit.stderr.trim() || "GitHub returned no attachment URLs"}. The previous PR body was restored.`, 1);
   }
 
@@ -832,8 +868,7 @@ export function publishEvidence(dir, options) {
   const partialFile = writeBody(dir, "pr-body.partial.md", partialBody);
   const repair = prEdit({ ghBin, repo, pr, bodyFile: partialFile, cwd: dir });
   if (repair.status !== 0) {
-    const previousFile = writeBody(dir, "pr-body.previous.md", current.body || "");
-    prEdit({ ghBin, repo, pr, bodyFile: previousFile, cwd: dir });
+    restorePreviousBody({ ghBin, repo, pr, dir, body: current.body || "" });
     throw new CliError(`Partial upload could not be cleaned up: ${repair.stderr.trim() || "body update failed"}. The previous PR body was restored.`, 1);
   }
 
@@ -884,6 +919,7 @@ export function noteVerification(manifest, flags) {
   const existing = manifest.verification.find((item) => item.label === label);
   if (existing) manifest.verification[manifest.verification.indexOf(existing)] = entry;
   else manifest.verification.push(entry);
+  resetPrivacy(manifest);
   return entry;
 }
 
@@ -960,11 +996,13 @@ export function run(argv = process.argv.slice(2)) {
 
   if (command === "candidate") {
     if (!dir) throw new CliError("candidate needs --dir.", 2);
-    if (!hex40(flags.sha)) throw new CliError("candidate needs --sha <40 character commit SHA>.", 2);
     const manifest = readManifest(dir);
-    manifest.candidate = String(flags.sha).toLowerCase();
+    const result = setCandidate(manifest, flags.sha);
     writeManifest(dir, manifest);
-    return print(json ? { candidate: manifest.candidate } : `Candidate set to ${manifest.candidate}`, json);
+    if (result.changed) {
+      return print(json ? result : `Candidate set to ${result.candidate}; removed ${result.removedArtifacts} candidate artifact(s), kept ${result.preservedBaseline} baseline artifact(s), and cleared verification.`, json);
+    }
+    return print(json ? result : `Candidate already ${result.candidate}`, json);
   }
 
   if (command === "add") {

@@ -88,11 +88,13 @@ A text artifact can be stored inline with `--text` or read from a file with `--f
 
 `check` rejects a missing or empty file, a hash mismatch, a structurally invalid image or video, a candidate mismatch, and a visual change with no before or after artifact. It does not prove the artifact came from the recorded commit; confirm the base is an ancestor of the candidate with `git merge-base --is-ancestor <base> <candidate>` when provenance matters. Run `check` before publishing and again after any recapture. Stale evidence is a failure, not a warning.
 
+Setting a new candidate removes that candidate's artifacts and verification results, keeps baseline artifacts captured before implementation, and clears the privacy approval. Recapture and re-review before publishing again.
+
 ## 5. Protect privacy
 
 Before publishing, look at every image and recording and read every text artifact. Confirm it has no credentials, tokens, private keys, customer data, personal information, unrelated tabs, notifications, or desktop content. Use synthetic fixtures and test accounts.
 
-The helper flags secret-like text and email addresses, but it cannot inspect the inside of an image. A clean scan is not a privacy review. Mark the manifest reviewed only after a person or the agent has actually looked:
+The helper flags secret-like text and email addresses, but it cannot inspect the inside of an image. A clean scan is not a privacy review. Mark the manifest reviewed only after a person or the agent has actually looked. Adding, replacing, or changing an artifact or a verification result invalidates that approval; review the new content before publishing:
 
 ```sh
 node <skill>/scripts/evidence.mjs review --dir "$EVIDENCE" --reviewer "agent: visual check"

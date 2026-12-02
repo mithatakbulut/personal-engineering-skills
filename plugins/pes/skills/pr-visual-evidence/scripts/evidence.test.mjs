@@ -16,6 +16,7 @@ import {
   readManifest,
   renderSection,
   selectEvidence,
+  setCandidate,
   upsertSection,
   writeManifest,
 } from "./evidence.mjs";
@@ -93,6 +94,8 @@ if (args[0] === "pr" && args[1] === "view") {
   process.exit(0);
 }
 if (args[0] === "pr" && args[1] === "edit") {
+  if (process.env.FAKE_GH_EDIT_FAIL === "1") { console.error("fake gh edit failed"); process.exit(1); }
+  if (process.env.FAKE_GH_DROP_BODY === "1") { console.log(state.url); process.exit(0); }
   const bodyFile = args[args.indexOf("--body-file") + 1];
   let body = readFileSync(bodyFile, "utf8");
   const attaches = [];
@@ -309,6 +312,88 @@ test("Animation accepts a demo recording and rejects a missing one", () => {
     assert.equal(checkEvidence(dir, manifest).ok, false);
     addArtifact(dir, manifest, { kind: "recording", role: "demo", file: writeWebm(dir), label: "Interaction demo" });
     assert.equal(checkEvidence(dir, manifest).ok, true);
+  });
+});
+
+test("Changing the candidate clears candidate artifacts and verification but keeps the baseline", () => {
+  withDir((dir) => {
+    const manifest = manifestFor(dir);
+    addVisualPair(dir, manifest);
+    addArtifact(dir, manifest, { kind: "recording", role: "demo", file: writeWebm(dir), label: "Interaction demo" });
+    noteVerification(manifest, { label: "Regression suite", result: "PASS" });
+    markReviewed(manifest, {});
+    assert.equal(manifest.privacy.reviewed, true);
+
+    const first = setCandidate(manifest, CANDIDATE);
+    assert.equal(first.changed, true);
+    assert.equal(first.preservedBaseline, 1);
+    assert.equal(first.removedArtifacts, 2);
+    assert.deepEqual(manifest.artifacts.map((artifact) => artifact.role), ["before"]);
+    assert.deepEqual(manifest.verification, []);
+    assert.equal(manifest.privacy.reviewed, false);
+    assert.equal(manifest.base, BASE);
+
+    addArtifact(dir, manifest, { kind: "screenshot", role: "after", file: writePng(dir, "new-after.png"), label: "After" });
+    noteVerification(manifest, { label: "Regression suite", result: "PASS" });
+    markReviewed(manifest, {});
+    const second = setCandidate(manifest, OTHER);
+    assert.equal(second.changed, true);
+    assert.equal(second.removedArtifacts, 1);
+    assert.deepEqual(manifest.artifacts.map((artifact) => artifact.role), ["before"]);
+    assert.deepEqual(manifest.verification, []);
+    assert.equal(manifest.privacy.reviewed, false);
+    assert.equal(manifest.candidate, OTHER);
+    assert.equal(checkEvidence(dir, manifest, { candidate: OTHER }).ok, false);
+  });
+});
+
+test("Adding or replacing artifacts and changing verification invalidate privacy approval", () => {
+  withDir((dir) => {
+    const manifest = manifestFor(dir, { change: "cli-tui" });
+    addArtifact(dir, manifest, { kind: "terminal", role: "after", text: "first result", label: "Terminal" });
+    noteVerification(manifest, { label: "Regression suite", result: "PASS" });
+    markReviewed(manifest, {});
+    assert.equal(manifest.privacy.reviewed, true);
+
+    addArtifact(dir, manifest, { kind: "terminal", role: "none", text: "second result", label: "Notes" });
+    assert.equal(manifest.privacy.reviewed, false);
+
+    markReviewed(manifest, {});
+    noteVerification(manifest, { label: "Regression suite", result: "FAIL" });
+    assert.equal(manifest.privacy.reviewed, false);
+
+    markReviewed(manifest, {});
+    addArtifact(dir, manifest, { kind: "terminal", role: "after", text: "replaced result", label: "Terminal" });
+    assert.equal(manifest.privacy.reviewed, false);
+  });
+});
+
+test("Text-only publication fails when gh edit fails or the evidence section is absent", () => {
+  withDir((dir) => {
+    const manifest = manifestFor(dir, { change: "cli-tui" });
+    addArtifact(dir, manifest, { kind: "terminal", role: "after", text: "all checks passed", label: "Terminal" });
+    noteVerification(manifest, { label: "Regression suite", result: "PASS" });
+    manifest.candidate = CANDIDATE;
+    markReviewed(manifest, {});
+    writeManifest(dir, manifest);
+    const gh = fakeGh(dir);
+    const original = JSON.parse(readFileSync(gh.state, "utf8")).body;
+
+    process.env.FAKE_GH_EDIT_FAIL = "1";
+    try {
+      assert.throws(() => callPublish(dir, gh.script, { textOnly: true }), /Evidence publication failed/);
+      assert.equal(JSON.parse(readFileSync(gh.state, "utf8")).body, original);
+    } finally {
+      delete process.env.FAKE_GH_EDIT_FAIL;
+    }
+
+    process.env.FAKE_GH_DROP_BODY = "1";
+    try {
+      assert.throws(() => callPublish(dir, gh.script, { textOnly: true }), /evidence section is missing/);
+      assert.equal(JSON.parse(readFileSync(gh.state, "utf8")).body, original);
+    } finally {
+      delete process.env.FAKE_GH_DROP_BODY;
+    }
   });
 });
 
