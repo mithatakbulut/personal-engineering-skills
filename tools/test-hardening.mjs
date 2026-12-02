@@ -891,8 +891,8 @@ test("P1 Backup: restore undoes a failed update, removes what it added, and keep
       }),
     );
     writeFileSync(join(agyPlugin, "extra.md"), "update output\n");
-    mkdirSync(join(codex, "plugins", "cache", "pes", "0.2.0", ".codex-plugin"), { recursive: true });
-    writeFileSync(join(codex, "plugins", "cache", "pes", "0.2.0", ".codex-plugin", "plugin.json"), "{}");
+    mkdirSync(join(codex, "plugins", "cache", "pes", "pes", "0.2.0", ".claude-plugin"), { recursive: true });
+    writeFileSync(join(codex, "plugins", "cache", "pes", "pes", "0.2.0", ".claude-plugin", "plugin.json"), "{}");
 
     const result = restoreBackup({ dir, pluginRoot: updateRoot });
     assert.deepEqual(result.failed, []);

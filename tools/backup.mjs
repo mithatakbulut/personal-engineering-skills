@@ -28,6 +28,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
+import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -210,17 +211,28 @@ function recordFor(path) {
   }
 }
 
+const PLUGIN_MANIFESTS = [".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".antigravity-plugin/plugin.json", ".claude-plugin/marketplace.json"];
+
+// Whether a directory holds a PES plugin or marketplace, looking a few levels
+// down because Claude Code nests its cache as `cache/pes/pes/<version>`. Never
+// follows a symlink.
+function hasPluginManifest(dir, depth = 2) {
+  if (PLUGIN_MANIFESTS.some((rel) => existsSync(join(dir, rel)))) return true;
+  if (depth <= 0) return false;
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (lstatSync(full, { throwIfNoEntry: false })?.isDirectory() && hasPluginManifest(full, depth - 1)) return true;
+  }
+  return false;
+}
+
 // Whether a path that did not exist at backup time is PES output now. Used
 // only to remove what the failed update created; anything else stays.
 function looksLikePes(path, state) {
   if (state.kind === "dir") {
     if (recordFor(path)) return true;
-    if ([".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".antigravity-plugin/plugin.json"].some((rel) => existsSync(join(path, rel)))) return true;
     try {
-      return readdirSync(path).some(
-        (name) =>
-          existsSync(join(path, name, ".claude-plugin/plugin.json")) || existsSync(join(path, name, ".codex-plugin/plugin.json")),
-      );
+      return hasPluginManifest(path);
     } catch {
       return false;
     }
@@ -430,8 +442,12 @@ function main() {
     console.error("usage: pes-backup <create|restore> [--dir <path>] [--dry-run] [--json]");
     process.exit(2);
   }
-  const home = process.env.HOME || process.cwd();
+  const home = homedir();
   const env = process.env;
+  if (command === "restore" && !values.dir) {
+    console.error("usage: pes-backup restore --dir <backup directory created by `pes-backup create`>");
+    process.exit(2);
+  }
   const dir = values.dir ?? join(home, ".pes-backups", new Date().toISOString().replace(/[:.]/g, "-"));
   if (command === "create") {
     const { manifest } = createBackup({ dir, env, home });
