@@ -2081,3 +2081,51 @@ test("P1 Lock: a live reclaim guard prevents two stale takeovers", async () => {
     assert.equal(code, 0);
   });
 });
+
+test("P0 Rollback (PES-02): a known scoped file cannot drop its scope in the manifest", async () => {
+  await withTempDir((tmp) => {
+    const home = join(tmp, "home");
+    const claude = join(home, ".claude");
+    mkdirSync(claude, { recursive: true });
+    const settings = join(claude, "settings.json");
+    const paths = [{ path: settings, anchor: claude, rel: "settings.json", scope: { type: "json", keys: [["extraKnownMarketplaces", "pes"], ["enabledPlugins", "pes@pes"]] } }];
+    const dir = join(tmp, "backup");
+    createBackup({ dir, home, paths });
+    const manifestPath = join(dir, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    delete manifest.entries[0].scope;
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    assert.throws(() => restoreBackup({ dir, home, paths }), /invalid JSON scope/);
+    assert.equal(existsSync(settings), false);
+  });
+});
+
+test("P1 Lock: concurrent stale takeovers never overlap the critical section", async () => {
+  await withTempDir(async (tmp) => {
+    const events = join(tmp, "events.log");
+    const lock = join(tmp, ".pes-home.lock");
+    writeFileSync(lock, JSON.stringify({ pid: 999999999, at: new Date(0).toISOString() }), { mode: 0o600 });
+    const module = pathToFileURL(join(ROOT, "tools/install/lock.mjs")).href;
+    const script = `
+      import { appendFileSync } from "node:fs";
+      import { acquireLock } from ${JSON.stringify(module)};
+      const [dir, events] = process.argv.slice(1);
+      const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      const release = acquireLock(dir, ".pes-home.lock");
+      appendFileSync(events, "S " + process.pid + " " + Date.now() + "\\n");
+      sleep(120);
+      appendFileSync(events, "E " + process.pid + " " + Date.now() + "\\n");
+      release();
+    `;
+    const children = [0, 1, 2, 3].map(() => spawn(process.execPath, ["--input-type=module", "-e", script, tmp, events], { stdio: ["ignore", "pipe", "pipe"] }));
+    const codes = await Promise.all(children.map(async (child) => (await once(child, "exit"))[0]));
+    assert.deepEqual(codes, [0, 0, 0, 0]);
+    const lines = readFileSync(events, "utf8").trim().split("\n");
+    assert.equal(lines.length, 8);
+    for (let index = 0; index < lines.length; index += 2) {
+      assert.match(lines[index], /^S /);
+      assert.match(lines[index + 1], /^E /);
+      assert.equal(lines[index].split(" ")[1], lines[index + 1].split(" ")[1]);
+    }
+  });
+});

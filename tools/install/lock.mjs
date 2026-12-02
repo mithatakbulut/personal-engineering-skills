@@ -2,7 +2,7 @@
 // transaction and does not lock out a provider that is already writing; it
 // orders PES install, uninstall, backup, and restore runs. An active owner is
 // never displaced because its timestamp is old.
-import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, copyFileSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 
@@ -48,11 +48,40 @@ function create(lock) {
   }
 }
 
+function writeTemp(lock) {
+  const temp = `${lock}.new-${process.pid}-${randomUUID()}`;
+  writeFileSync(temp, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: "wx", mode: 0o600 });
+  return temp;
+}
+
+// Replace an existing stale lock atomically. There is no free path between
+// removal and creation, so a contender cannot acquire an empty window.
+function replace(lock) {
+  const temp = writeTemp(lock);
+  try {
+    renameSync(temp, lock);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+// Move a file back only if the destination is still absent. `rename` would
+// silently replace a live lock with the entry we moved.
+function restoreExclusive(source, destination) {
+  try {
+    copyFileSync(source, destination, constants.COPYFILE_EXCL);
+  } catch {
+    return false;
+  }
+  rmSync(source, { force: true });
+  return true;
+}
+
 // Only one process may reclaim a stale lock. The guard is a separate
 // exclusive file; a live guard is never removed by age.
 function claimReclaim(lock) {
   const guard = `${lock}.reclaim`;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       create(guard);
       return true;
@@ -60,11 +89,26 @@ function claimReclaim(lock) {
       if (err?.code !== "EEXIST") throw err;
       const info = owner(guard);
       if (!stale(info)) return false;
+      const aside = `${guard}.stale-${process.pid}-${randomUUID()}`;
       try {
-        rmSync(guard, { force: true });
-      } catch {
+        renameSync(guard, aside);
+      } catch (moveError) {
+        if (moveError?.code === "ENOENT") continue;
+        throw moveError;
+      }
+      if (!sameOwner(owner(aside), info)) {
+        restoreExclusive(aside, guard);
         return false;
       }
+      try {
+        create(guard);
+      } catch (createError) {
+        rmSync(aside, { force: true });
+        if (createError?.code === "EEXIST") return false;
+        throw createError;
+      }
+      rmSync(aside, { force: true });
+      return true;
     }
   }
   return false;
@@ -105,37 +149,12 @@ export function acquireLock(dir, name) {
             sleep(LOCK_WAIT_MS);
             continue;
           }
-          const aside = `${lock}.stale-${process.pid}-${randomUUID()}`;
-          try {
-            renameSync(lock, aside);
-          } catch (moveError) {
-            if (moveError?.code === "ENOENT") continue;
-            throw moveError;
-          }
-          // If the path changed under us, the renamed entry is not the stale
-          // owner we inspected. Put it back and retry instead of deleting a
-          // live lock.
-          if (!sameOwner(owner(aside), again)) {
-            try {
-              renameSync(aside, lock);
-            } catch {
-              // A new owner is already at the path; leave the aside entry for
-              // inspection rather than overwriting it.
-            }
+          if (owner(guard).pid !== process.pid) {
+            if (attempt >= LOCK_TRIES) throw new Error(`${lock} is held by another PES operation; rerun when it finishes`);
+            sleep(LOCK_WAIT_MS);
             continue;
           }
-          try {
-            create(lock);
-          } catch (createError) {
-            try {
-              renameSync(aside, lock);
-            } catch {
-              // See above.
-            }
-            if (createError?.code === "EEXIST") continue;
-            throw createError;
-          }
-          rmSync(aside, { force: true });
+          replace(lock);
           break;
         } finally {
           try {

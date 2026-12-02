@@ -224,7 +224,7 @@ const REDACTED = "$pesRedacted";
 const SECRET_KEY = /(?:token|secret|password|passwd|api[-_]?key|credential|authorization|cookie|private[-_]?key)/i;
 // A secret can be the value, not just the key: URL userinfo and common token
 // prefixes are redacted too, so an edited source URL cannot persist a token.
-const SECRET_VALUE = /\/\/[^/\s@]+:[^/\s@]+@|\b(?:sk|pk|ghp|gho|ghu|ghs|ghr|github_pat|xox[baprs]|AKIA)[-_A-Za-z0-9]{8,}/;
+const SECRET_VALUE = /\/\/[^/\s@]+@|[?&](?:access_token|token|auth|api_key|key)=|\bBearer\s+[A-Za-z0-9._-]{8,}|\b(?:sk|pk|ghp|gho|ghu|ghs|ghr|github_pat|xox[baprs]|AKIA)[-_A-Za-z0-9]{8,}/;
 const DANGEROUS_PARTS = new Set(["__proto__", "constructor", "prototype"]);
 
 // A value safe to store: credential-shaped keys and values become a marker,
@@ -409,18 +409,25 @@ export function validateManifest(manifest, { allowed } = {}) {
     seen.add(entry.path);
     if (entry.scope !== undefined && !["json", "opaque"].includes(entry.scope?.type)) throw new Error(`${label}: invalid scope`);
     const rel = entry.rel.split(sep).join("/");
-    if (entry.scope?.type === "json") {
-      const expected = KNOWN_SCOPES[rel];
-      if (!expected || JSON.stringify(entry.scope.keys) !== JSON.stringify(expected)) throw new Error(`${label}: invalid JSON scope for ${rel}`);
+    const expectedScope = KNOWN_SCOPES[rel];
+    if (expectedScope) {
+      // A known scoped file cannot opt out of validation by dropping `scope`;
+      // an edited manifest would otherwise make arbitrary JSON authoritative.
+      if (entry.scope?.type !== "json" || JSON.stringify(entry.scope.keys) !== JSON.stringify(expectedScope)) {
+        throw new Error(`${label}: invalid JSON scope for ${rel}`);
+      }
       const values = entry.scoped?.values;
-      if (!Array.isArray(values) || values.length !== expected.length) throw new Error(`${label}: scoped values do not match the scope`);
+      if (!Array.isArray(values) || values.length !== expectedScope.length) throw new Error(`${label}: scoped values do not match the scope`);
       values.forEach((value, index) => {
-        if (!Array.isArray(value?.key) || JSON.stringify(value.key) !== JSON.stringify(expected[index])) throw new Error(`${label}: scoped value ${index} has the wrong key`);
+        if (!Array.isArray(value?.key) || JSON.stringify(value.key) !== JSON.stringify(expectedScope[index])) throw new Error(`${label}: scoped value ${index} has the wrong key`);
         if (value.key.some((part) => typeof part !== "string" || DANGEROUS_PARTS.has(part))) throw new Error(`${label}: unsafe scoped key`);
         if (typeof value.present !== "boolean") throw new Error(`${label}: scoped value ${index} has no presence`);
       });
+    } else if (rel === "config.toml") {
+      if (entry.scope?.type !== "opaque") throw new Error(`${label}: invalid opaque scope for ${rel}`);
+    } else if (entry.scope?.type === "json") {
+      throw new Error(`${label}: invalid JSON scope for ${rel}`);
     }
-    if (entry.scope?.type === "opaque" && rel !== "config.toml") throw new Error(`${label}: invalid opaque scope for ${rel}`);
     validateState(label, entry.state);
     if (allowed && !allowed.has(resolve(entry.path))) throw new Error(`${label}: not a managed PES path in this installation`);
   }
