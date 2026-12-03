@@ -53,7 +53,8 @@ export function installClaude(home, { source, trusted, version, pluginRoot }) {
   const steps = [];
   const plugin = (...args) => runCli(home.bin, ["plugin", ...args], { CLAUDE_CONFIG_DIR: home.dir });
   mkdirSync(home.dir, { recursive: true });
-  if (!read(home.dir).sources.length) {
+  const added = !read(home.dir).sources.length;
+  if (added) {
     plugin("marketplace", "add", source.arg);
     steps.push(`added the ${MARKETPLACE} marketplace from ${source.arg}`);
   }
@@ -61,6 +62,9 @@ export function installClaude(home, { source, trusted, version, pluginRoot }) {
   let state = read(home.dir);
   if (!trustedOnly(state.sources, trusted)) return steps;
   if (!state.user) {
+    // A marketplace this run did not add was fetched once and may have aged;
+    // install copies the clone as it stands.
+    if (!added) plugin("marketplace", "update", MARKETPLACE);
     plugin("install", PLUGIN_ID, "--scope", "user");
     steps.push(`installed ${read(home.dir).user?.version}`);
   } else if (state.user.version !== version) {
