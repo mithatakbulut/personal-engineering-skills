@@ -32,7 +32,8 @@ import test from "node:test";
 
 import { createBackup, pesPaths, readState, restoreBackup } from "./backup.mjs";
 import { doctorAntigravity, installAntigravity } from "./install/antigravity.mjs";
-import { writeAtomic } from "./install/common.mjs";
+import { doctorClaude, installClaude } from "./install/claude.mjs";
+import { parseSource, writeAtomic } from "./install/common.mjs";
 import { doctorKiro, hooksFile, installKiro } from "./install/kiro.mjs";
 import { uninstallPes } from "./install/uninstall.mjs";
 import { sheetPath } from "./install/sheet.mjs";
@@ -117,6 +118,101 @@ function pluginTree(root, { version = "0.1.0", padding = 0 } = {}) {
     writeFileSync(join(root, rel), `# padding ${index}\n${"x".repeat(200)}\n`);
   }
   return { pluginRoot: root, version, skills: new Map([["pes-mode", readFileSync(join(root, "skills/pes-mode/SKILL.md"), "utf8")]]), platform: "darwin" };
+}
+
+// A stand-in for Claude Code 2.1's plugin CLI. `install` and `update` compare
+// the recorded version only, so at that version they copy nothing; `uninstall`
+// drops the record and the cache, and a later `install` lays the marketplace's
+// plugin tree down again. The sidecar names the source tree to copy.
+const FAKE_CLAUDE = `#!/usr/bin/env node
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+const { source, version } = JSON.parse(readFileSync(join(dirname(process.argv[1]), "claude-source.json"), "utf8"));
+const dir = process.env.CLAUDE_CONFIG_DIR;
+const [command, action, ...rest] = process.argv.slice(2);
+if (command !== "plugin") process.exit(0);
+const scope = rest.includes("user") ? "user" : "user";
+const recordsPath = join(dir, "plugins", "installed_plugins.json");
+const records = existsSync(recordsPath) ? JSON.parse(readFileSync(recordsPath, "utf8")) : { plugins: {} };
+const cache = join(dir, "plugins", "cache", "pes", "pes", version);
+const entries = (records.plugins["pes@pes"] ??= []);
+const entry = entries.find((record) => record.scope === scope);
+const save = () => {
+  mkdirSync(dirname(recordsPath), { recursive: true });
+  writeFileSync(recordsPath, JSON.stringify(records, null, 2) + "\\n");
+};
+
+if (action === "install") {
+  if (entry) {
+    console.log('Plugin "pes@pes" is already installed (scope: user)');
+    process.exit(0);
+  }
+  mkdirSync(cache, { recursive: true });
+  cpSync(source, cache, { recursive: true });
+  entries.push({ scope, installPath: cache, version });
+  save();
+  console.log('Successfully installed plugin: pes@pes (scope: ' + scope + ')');
+} else if (action === "uninstall") {
+  if (!entry) {
+    console.error('Plugin "pes@pes" not found in installed plugins');
+    process.exit(1);
+  }
+  records.plugins["pes@pes"] = entries.filter((record) => record !== entry);
+  rmSync(cache, { recursive: true, force: true });
+  save();
+  console.log('Successfully uninstalled plugin: pes (scope: ' + scope + ')');
+} else if (action === "enable") {
+  const settingsPath = join(dir, "settings.json");
+  const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
+  settings.enabledPlugins = { ...settings.enabledPlugins, "pes@pes": true };
+  writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\\n");
+} else if (action === "update") {
+  console.log("already at the latest version (" + version + ")");
+}
+`;
+
+// A Claude home whose marketplace is a local copy of the real plugin, and a
+// `claude` on its path that behaves like the version-gated CLI.
+function claudeFixture(tmp) {
+  const sourceRoot = join(tmp, "source");
+  const pluginRoot = join(sourceRoot, "plugins", "pes");
+  cpSync(PLUGIN_ROOT, pluginRoot, { recursive: true });
+  const dir = join(tmp, "claude-home");
+  mkdirSync(join(dir, "plugins"), { recursive: true });
+  writeFileSync(join(dir, "claude-source.json"), JSON.stringify({ source: pluginRoot, version: "0.1.0" }));
+  writeFileSync(
+    join(dir, "settings.json"),
+    JSON.stringify(
+      {
+        extraKnownMarketplaces: { pes: { source: { source: "directory", path: sourceRoot }, autoUpdate: true } },
+        enabledPlugins: { "pes@pes": true },
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  writeFileSync(
+    join(dir, "plugins", "known_marketplaces.json"),
+    JSON.stringify({ pes: { source: { source: "directory", path: sourceRoot } } }, null, 2) + "\n",
+  );
+  const bin = join(dir, "claude");
+  writeFileSync(bin, FAKE_CLAUDE);
+  chmodSync(bin, 0o755);
+  const source = parseSource(sourceRoot, tmp);
+  return {
+    home: { harness: "claude", dir, bin },
+    cache: join(dir, "plugins", "cache", "pes", "pes", "0.1.0"),
+    context: {
+      source,
+      trusted: new Set([source.key, parseSource("mithatakbulut/personal-engineering-skills", tmp).key]),
+      version: "0.1.0",
+      pluginRoot,
+      hint: "rerun",
+      skills: new Map([["pes-mode", readFileSync(join(pluginRoot, "skills/pes-mode/SKILL.md"), "utf8")]]),
+    },
+    pluginRoot,
+  };
 }
 
 function assertPolicy(pluginRoot) {
@@ -1875,6 +1971,71 @@ test("P1 Kiro (PES-04): a same-version release that drops a file repairs the cop
     const steps = installKiro(home, context);
     assert.match(steps[0], /reinstalled 0\.1\.0/);
     assert.equal(existsSync(join(home.dir, "pes", "retired.md")), false);
+  });
+});
+
+test("P1 Claude Code (PES-04): a same-version release that adds or edits a file repairs the cache", async () => {
+  await withTempDir((tmp) => {
+    const { home, cache, context, pluginRoot } = claudeFixture(tmp);
+    assert.deepEqual(installClaude(home, context), ["installed 0.1.0"]);
+    assert.ok(doctorClaude(home, context).every(({ ok }) => ok));
+
+    writeFileSync(join(pluginRoot, "skills", "pes-mode", "new-reference.md"), "new in the same version\n");
+    writeFileSync(join(pluginRoot, "skills", "tdd", "SKILL.md"), "# changed in the same version\n");
+    const stale = doctorClaude(home, context).find(({ name }) => name === "installed");
+    assert.equal(stale.ok, false);
+
+    const steps = installClaude(home, context);
+    assert.match(steps[0], /reinstalled 0\.1\.0/);
+    assert.equal(readFileSync(join(cache, "skills", "pes-mode", "new-reference.md"), "utf8"), "new in the same version\n");
+    assert.equal(readFileSync(join(cache, "skills", "tdd", "SKILL.md"), "utf8"), "# changed in the same version\n");
+    assert.ok(doctorClaude(home, context).every(({ ok }) => ok));
+  });
+});
+
+test("P1 Claude Code (PES-04): an edited file alone is drift, not a healthy install", async () => {
+  await withTempDir((tmp) => {
+    const { home, cache, context, pluginRoot } = claudeFixture(tmp);
+    installClaude(home, context);
+    writeFileSync(join(pluginRoot, "skills", "tdd", "SKILL.md"), "# changed in the same version\n");
+
+    const stale = doctorClaude(home, context).find(({ name }) => name === "installed");
+    assert.equal(stale.ok, false);
+
+    const steps = installClaude(home, context);
+    assert.match(steps[0], /reinstalled 0\.1\.0/);
+    assert.equal(readFileSync(join(cache, "skills", "tdd", "SKILL.md"), "utf8"), "# changed in the same version\n");
+    assert.ok(doctorClaude(home, context).every(({ ok }) => ok));
+  });
+});
+
+test("P1 Claude Code (PES-04): a same-version release that drops a file repairs the cache", async () => {
+  await withTempDir((tmp) => {
+    const { home, cache, context, pluginRoot } = claudeFixture(tmp);
+    writeFileSync(join(pluginRoot, "retired.md"), "old release file\n");
+    installClaude(home, context);
+    assert.equal(existsSync(join(cache, "retired.md")), true);
+    rmSync(join(pluginRoot, "retired.md"));
+
+    const stale = doctorClaude(home, context).find(({ name }) => name === "installed");
+    assert.equal(stale.ok, false);
+
+    const steps = installClaude(home, context);
+    assert.match(steps[0], /reinstalled 0\.1\.0/);
+    assert.equal(existsSync(join(cache, "retired.md")), false);
+    assert.ok(doctorClaude(home, context).every(({ ok }) => ok));
+  });
+});
+
+test("P1 Claude Code (PES-04): a cache marker Claude Code writes is not drift", async () => {
+  await withTempDir((tmp) => {
+    const { home, cache, context } = claudeFixture(tmp);
+    installClaude(home, context);
+    writeFileSync(join(cache, ".orphaned_at"), "1796322314496\n");
+    writeFileSync(join(cache, ".in_use"), "");
+
+    assert.ok(doctorClaude(home, context).every(({ ok }) => ok));
+    assert.deepEqual(installClaude(home, context), []);
   });
 });
 
