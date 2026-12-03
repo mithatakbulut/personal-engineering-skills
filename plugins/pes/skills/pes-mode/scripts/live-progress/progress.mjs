@@ -53,7 +53,7 @@ export function markdownSnapshot(markdown) {
 export function format(report) {
   const list = values => values.length ? values.join(', ') : 'None';
   const heading = report.percent === null ? `PES Progress — ${report.done}/${report.total} tasks verified` : `PES Progress — ${report.percent}% (${report.done}/${report.total} tasks verified)`;
-  return [heading, `Phase: ${report.phase}`, `Completed: ${list(report.completed)}`, `Current: ${list(report.current.map(t => `${t.name}${t.status === 'implemented' ? ' (implemented; verification pending)' : ''}`))}`, `Remaining: ${list(report.remaining)}`, `Verification: ${list(report.gates.map(g => `${g.name} (${g.status})`))}`, `Blockers: ${list(report.blockers)}`].join('\n');
+  return [heading, '', `- Phase: ${report.phase}`, `- Completed: ${list(report.completed)}`, `- Current: ${list(report.current.map(t => `${t.name}${t.status === 'implemented' ? ' (implemented; verification pending)' : ''}`))}`, `- Remaining: ${list(report.remaining)}`, `- Verification: ${list(report.gates.map(g => `${g.name} (${g.status})`))}`, `- Blockers: ${list(report.blockers)}`].join('\n');
 }
 
 // Cursor records publication only; the plan and evidence stay with their owner.

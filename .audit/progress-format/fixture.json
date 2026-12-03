@@ -1,0 +1,16 @@
+{
+  "snapshot": {
+    "phase": "Implementation",
+    "tasks": [
+      {"id": "1", "name": "Trace live-progress helper", "status": "completed", "verification": "passed", "evidence": "node --test progress.test.mjs: 10/10 passed"},
+      {"id": "2", "name": "Reformat format() output", "status": "completed", "verification": "passed", "evidence": "shape test passed"},
+      {"id": "3", "name": "Update README", "status": "in_progress"},
+      {"id": "4", "name": "Independent review", "status": "pending"}
+    ],
+    "gates": [{"name": "final verification", "status": "pending"}],
+    "blockers": []
+  },
+  "previous": null,
+  "significant": true,
+  "now": 1764800000000
+}

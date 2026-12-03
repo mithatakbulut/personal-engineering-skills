@@ -35,7 +35,14 @@ Applies on top of `plugins/pes` (`pes-mode` + bundled `file-pr`, `leaving-pr-com
 
 - OpenCode (`opencode`) is not managed by `tools/install.mjs` plugin registries. Always pass explicit absolute paths to any `SKILL.md` or `worker.md` in the `delegate_task` brief when targeting OpenCode.
 
-## 5. PR Evidence
+## 6. CI Cost Hygiene
+
+- Run the repository's documented local checks before pushing. Batch related edits into meaningful pushes; do not use remote CI as a per-edit feedback loop.
+- Use draft PRs for early feedback. Expensive suites are deferred until the PR is marked ready for review; mark ready only after local checks pass.
+- Read the `CI required` aggregate check. A skipped, cancelled, or missing required job is not a pass.
+- Re-run failed jobs, not an entire matrix whose other jobs already passed. See `docs/ci.md`.
+
+## 7. PR Evidence
 
 - A PR that changes a user-visible surface carries real before/after screenshots, a short recording, terminal or API output, or benchmark results in `## Visual Evidence` or `## Evidence`, placed before `## Verification`.
 - Capture the baseline before implementation, keep it tied to the base SHA, and associate the candidate with the exact verified head SHA. Recapture when later commits change verified behavior.

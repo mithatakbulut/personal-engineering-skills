@@ -38,7 +38,7 @@ node --test tools/test-hardening.mjs
 node --test plugins/pes/skills/pr-visual-evidence/scripts/evidence.test.mjs
 ```
 
-`node tools/verify-upstream.mjs` fetches the pinned commits itself, regenerates twice in disposable checkouts, validates the result, and fails if the committed managed output differs. CI (`.github/workflows/ci.yml`) runs it on every pull request and on `main`. Offline tests use curated excerpts, so only this command proves the output came from the pinned upstream.
+`node tools/verify-upstream.mjs` fetches the pinned commits itself, regenerates twice in disposable checkouts, validates the result, and fails if the committed managed output differs. CI (`.github/workflows/ci.yml`) runs it when upstream-managed files, pins, fixtures, or upstream tooling change, and as part of the full matrix on `main`, manual dispatch, and merge queue. Offline tests use curated excerpts, so only this command proves the output came from the pinned upstream. See [docs/ci.md](docs/ci.md) for the change-aware suite map and the local commands.
 
 Before updating a machine, `node tools/backup.mjs create` records the PES-managed paths privately; `node tools/backup.mjs restore --dir <backup>` puts them back after a failed update and reports anything it had to preserve.
 

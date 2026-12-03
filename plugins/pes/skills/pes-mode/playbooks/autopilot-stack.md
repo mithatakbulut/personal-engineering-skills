@@ -12,44 +12,46 @@ belongs to `playbooks/autopilot-full.md` with the operator's authorization in
 the same turn. Permission to implement, review, or deliver is not merge
 authorization.
 
-1. **Write the acceptance contract for each PR first.** Name the repository,
+1. **Check plan gates and baseline before writing production code.** Scan the plan for `PR0`/spike prerequisites and open decisions. Never silently skip `PR0` to jump into production PRs: run any runnable spike first, or escalate missing operator decisions before starting the blocked PR. If the base branch already fails a required verification gate (e.g., an unrelated or date-expired fixture), prove it reproduces on the clean base without weakening any gate, and either propose a separate baseline-fix PR or ask once for explicit authorization to repair it.
+2. **Advance unblocked PRs (`partial-stack progress`); escalate with options.** When a gate, missing credential, or open decision blocks only a later PR (e.g., `PR3`), keep driving every unblocked earlier or parallel PR (`PR1`, `PR2`) to `PR_READY`, and stop only at the blocked PR. Whenever you stop on a blocker, report `blocker -> affected PRs -> concrete options + recommended path` instead of an open-ended halt.
+3. **Write the acceptance contract for each PR first.** Name the repository,
    base branch and SHA, the acceptance predicate, the exact verification
    command and surface, and whether an independent reviewer is required. A PR
    with no checkable predicate is not ready to start.
-2. **Keep one active worker (`max_active_workers: 1`).** Dispatch one
+4. **Keep one active worker (`max_active_workers: 1`).** Dispatch one
    `delegate_task` owner per PR, sequentially. Wait for its terminal state and
    confirm via `task_status` that no pending child runs remain before
    dispatching the next owner. Each owner works in its own worktree or branch
    from the PR's base, opens the PR per `playbooks/opening-a-pr.md`, and is a
    leaf unless its brief explicitly names the subagents it may start. Never
    give an owner a second live owner above it.
-3. **Open for review early; do not call it ready early.** A PR may be opened as
+5. **Open for review early; do not call it ready early.** A PR may be opened as
    soon as there is a coherent, verifiable change so CI and reviewers can run.
    Opening a PR is not `PR_READY`. A green CI run alone is not `PR_READY`
    either: the acceptance predicate, the head SHA, the verification evidence,
    and any required independent review must all agree on that head.
-4. **Verify the candidate, then bind the evidence.** Re-run the documented
+6. **Verify the candidate, then bind the evidence.** Re-run the documented
    command on the committed head. If the head changes after verification,
    invalidate the affected evidence and rerun it. Record the candidate SHA, the
    command, the exit status, and any skipped check with its reason. Do not
    promote a verdict from an older SHA.
-5. **Stop at `PR_READY` and hand back.** Report each PR with its head SHA,
+7. **Stop at `PR_READY` and hand back.** Report each PR with its head SHA,
    acceptance evidence, review state, and the exact remaining operator action.
    Call `unwatch_pull_request` and stop any watcher on every terminal path:
    `PR_READY`, blocked, canceled, or closed. Never leave a watcher polling a
    finished PR.
-6. **Stack only when one PR genuinely builds on another.** Base the upper PR
+8. **Stack only when one PR genuinely builds on another.** Base the upper PR
    on the lower PR's branch instead of trunk, as `playbooks/opening-a-pr.md`
    describes. A new head on the lower PR restacks the upper PRs; a PR whose
    `git patch-id` the restack leaves unchanged keeps its verdict, but a new
    head still needs its own green checks and its own evidence.
-7. **Recover without overlap.** Cancel an interrupted or stuck owner with
+9. **Recover without overlap.** Cancel an interrupted or stuck owner with
    `task_cancel`, read `task_status` until it is terminal with no pending child
    runs, then dispatch a fresh owner with the original brief and the prior
    report. Never dispatch a replacement beside a run that may still write.
-8. **Keep scheduled ticks no-merge.** A `schedule_task` prompt for unattended
-   work names this file explicitly and repeats the no-merge rule. Delete the
-   schedule when the stack reaches `PR_READY` or is abandoned.
+10. **Keep scheduled ticks no-merge.** A `schedule_task` prompt for unattended
+    work names this file explicitly and repeats the no-merge rule. Delete the
+    schedule when the stack reaches `PR_READY` or is abandoned.
 
 **Reply:** list each PR with its head SHA, its verdict, the verification
 command and result, review state, and what the operator still needs to do, in

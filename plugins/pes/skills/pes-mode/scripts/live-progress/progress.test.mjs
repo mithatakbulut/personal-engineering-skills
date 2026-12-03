@@ -78,6 +78,26 @@ test('standalone fallback recovers the checklist from disk', () => {
 });
 
 
+test('publishes the human message as a Markdown status block', () => {
+  const report = progress({
+    phase: 'Implementation',
+    tasks: [done('Trace live-progress helper'), done('Reformat format() output'), task('Update README', 'in_progress'), task('Independent review', 'pending')],
+    gates: [{ name: 'final verification', status: 'pending' }],
+    blockers: [],
+  });
+  const expected = [
+    'PES Progress — 50% (2/4 tasks verified)',
+    '',
+    '- Phase: Implementation',
+    '- Completed: Trace live-progress helper, Reformat format() output',
+    '- Current: Update README',
+    '- Remaining: Independent review',
+    '- Verification: final verification (pending)',
+    '- Blockers: None',
+  ];
+  assert.deepEqual(format(report).split('\n'), expected);
+});
+
 test('accepts ordinary checklist whitespace and rejects an invalid cursor', () => {
   const recovered = progress(markdownSnapshot('Phase:   \n- [X] Build <!-- evidence: exit 0 -->   \nVerification: final | passed | exit 0'));
   assert.equal(recovered.percent, 100);

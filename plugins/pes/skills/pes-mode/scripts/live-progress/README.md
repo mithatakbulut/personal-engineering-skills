@@ -25,6 +25,21 @@ Task statuses are `pending`, `in_progress`, `implemented`, and `completed`. A co
 
 The output is JSON with `emit`, `message`, and `cursor`. If `emit` is true, send `message` as an intermediate assistant message, then retain the returned cursor for the next call as `previous`. Never advance the cursor for output that was not published. A significant event bypasses the two-minute minimum for changed messages; identical messages are suppressed. A non-significant change is eligible after two minutes at the next opportunity. There is no clock-driven execution. `now` may be supplied in milliseconds for deterministic tests; otherwise the helper reads the clock. Do not persist the snapshot as another task store.
 
+The published `message` is a Markdown status block: a heading line, a blank line, then six list items for the phase, completed work, current work, remaining work, verification gates, and blockers. Keep it short enough to render as one block in a transcript. For example:
+
+```text
+PES Progress — 50% (2/4 tasks verified)
+
+- Phase: Implementation
+- Completed: Implement login, Test sessions
+- Current: Update README
+- Remaining: Independent review
+- Verification: final verification (pending)
+- Blockers: None
+```
+
+The message is plain Markdown: no trailing newline, no bold markers, and no code fence of its own.
+
 For the existing Markdown fallback, pass `{"planFile":".audit/<task-slug>.todo.md", "previous":null, "significant":true}` instead of `snapshot`. You may pass the checklist text as `markdown` instead. Each task is a top-level checkbox, with `[ ]` pending, `[-]` or `[>]` in progress, `[~]` implemented but unverified, or `[x]` / `[X]` complete. A completed checkbox must end in `<!-- evidence: ... -->`. Optional lines `Phase: ...`, `Blocker: ...`, and `Verification: name | pending`, `Verification: name | failed`, or `Verification: name | passed | evidence` record the current phase, open blockers and gates in the same checklist. Omit resolved blockers and update the gate in place. For example:
 
 ```markdown
