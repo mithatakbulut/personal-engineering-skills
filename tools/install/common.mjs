@@ -149,7 +149,7 @@ const IGNORED = new Set(["node_modules", ".git", ".DS_Store", ".in_use", ".orpha
 function managedFiles(root, prefix = "", files = new Map()) {
   for (const entry of readdirSync(join(root, prefix), { withFileTypes: true })) {
     if (IGNORED.has(entry.name)) continue;
-    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const rel = prefix ? join(prefix, entry.name) : entry.name;
     if (entry.isDirectory()) managedFiles(root, rel, files);
     else if (entry.isFile()) files.set(rel, join(root, rel));
   }
@@ -157,9 +157,9 @@ function managedFiles(root, prefix = "", files = new Map()) {
 }
 
 // A plugin tree as relative path -> SHA-256, so a copy on disk can be compared
-// with the marketplace it came from. Claude Code's `plugin install` and
-// `plugin update` compare versions only, so its own commands cannot tell a
-// same-version release from the one already there.
+// with the marketplace it came from. Claude Code's own install and update
+// compare versions only, so they cannot tell a same-version release from the
+// one already there.
 const pluginDigests = (root) =>
   new Map([...managedFiles(root)].map(([rel, path]) => [rel, createHash("sha256").update(readFileSync(path)).digest("hex")]));
 

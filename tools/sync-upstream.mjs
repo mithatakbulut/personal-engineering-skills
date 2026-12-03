@@ -38,6 +38,10 @@ export const PRESERVED_FILES = [
   "plugins/pes/skills/pr-visual-evidence/scripts/evidence.mjs",
   "plugins/pes/skills/pr-visual-evidence/scripts/evidence.test.mjs",
   "tools/install/antigravity.mjs",
+  // The Claude Code installer carries the content comparison and the
+  // same-version repair PES needs, so it is maintained here rather than
+  // regenerated.
+  "tools/install/claude.mjs",
   // The Kiro installer carries PES ownership records, mode checks, and the
   // target-identity repair, so it is maintained here rather than regenerated.
   "tools/install/kiro.mjs",
@@ -147,6 +151,10 @@ export function transformText(text, relPath, version = VERSION) {
     out = out.replace(
       '!["install", "update", "doctor"].includes(command)',
       '!["install", "update", "doctor", "uninstall"].includes(command)',
+    );
+    out = out.replace(
+      "// from their marketplace's default branch. An Antigravity profile and a Kiro",
+      "// from their marketplace's default branch, and its own install and update\n// compare versions only, so a home whose files drifted at the recorded version\n// is uninstalled and installed again here. An Antigravity profile and a Kiro",
     );
     out = out.replace(
       '  const report = { command, version: facts.version, source: source.arg, settings: { ...settings, checks: secretChecks }, homes: [] };',
@@ -587,6 +595,52 @@ function replaceCopy(path, state, hooks, context) {
 }`,
     );
   } else if (relPath === "tools/install/common.mjs") {
+    out = out.replace(
+      'import { randomUUID } from "node:crypto";',
+      'import { createHash, randomUUID } from "node:crypto";',
+    );
+    out = out.replace(
+      'import { chmodSync, chownSync, existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";',
+      'import { chmodSync, chownSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";',
+    );
+    // The installed tree is compared with the marketplace, which upstream's
+    // version check alone cannot do.
+    const intact = `export const pluginIntact = (root, manifest, skills) =>
+  existsSync(join(root, manifest)) && [...skills.keys()].every((name) => existsSync(join(root, "skills", name, "SKILL.md")));`;
+    out = out.replace(
+      intact,
+      `${intact}
+
+// Entries that never belong to the plugin: development dependencies a
+// maintainer checkout carries, Finder's cache, and the bookkeeping Claude Code
+// writes into a cache it owns.
+const IGNORED = new Set(["node_modules", ".git", ".DS_Store", ".in_use", ".orphaned_at"]);
+
+function managedFiles(root, prefix = "", files = new Map()) {
+  for (const entry of readdirSync(join(root, prefix), { withFileTypes: true })) {
+    if (IGNORED.has(entry.name)) continue;
+    const rel = prefix ? join(prefix, entry.name) : entry.name;
+    if (entry.isDirectory()) managedFiles(root, rel, files);
+    else if (entry.isFile()) files.set(rel, join(root, rel));
+  }
+  return files;
+}
+
+// A plugin tree as relative path -> SHA-256, so a copy on disk can be compared
+// with the marketplace it came from. Claude Code's own install and update
+// compare versions only, so they cannot tell a same-version release from the
+// one already there.
+const pluginDigests = (root) =>
+  new Map([...managedFiles(root)].map(([rel, path]) => [rel, createHash("sha256").update(readFileSync(path)).digest("hex")]));
+
+// Whether \`root\` holds the plugin at \`source\`, file for file.
+export function pluginMatches(root, source) {
+  if (!existsSync(root) || !existsSync(source)) return false;
+  const want = pluginDigests(source);
+  const have = pluginDigests(root);
+  return want.size === have.size && [...want].every(([rel, hash]) => have.get(rel) === hash);
+}`,
+    );
     out = out.replace(
       /export function writeAtomic\(path, text, like = path\) \{[\s\S]*?\n\}/,
       `export function writeAtomic(path, text, like = path) {
