@@ -9,7 +9,7 @@ import {
   MARKETPLACE,
   marketplaceCheck,
   PLUGIN_ID,
-  pluginIntact,
+  pluginMatches,
   readJson,
   runCli,
   sameNameCheck,
@@ -42,14 +42,14 @@ function read(dir) {
 const isStale = (record, user) =>
   record.scope !== "user" && (record.version !== user.version || record.installPath !== user.installPath);
 
-const intact = (state, skills) => state.user !== undefined && pluginIntact(state.user.installPath, ".claude-plugin/plugin.json", skills);
+const intact = (state, pluginRoot) => state.user !== undefined && pluginMatches(state.user.installPath, pluginRoot);
 
 // Third-party marketplaces default to no auto-update; the /plugin toggle
 // writes this key, and Claude Code copies it into known_marketplaces.json at
 // its next start. A directory source loads in place and has nothing to fetch.
 const autoUpdates = (marketplace) => marketplace?.autoUpdate === true || marketplace?.source?.source === "directory";
 
-export function installClaude(home, { source, trusted, version, skills }) {
+export function installClaude(home, { source, trusted, version, pluginRoot }) {
   const steps = [];
   const plugin = (...args) => runCli(home.bin, ["plugin", ...args], { CLAUDE_CONFIG_DIR: home.dir });
   mkdirSync(home.dir, { recursive: true });
@@ -68,9 +68,14 @@ export function installClaude(home, { source, trusted, version, skills }) {
     plugin("marketplace", "update", MARKETPLACE);
     plugin("update", PLUGIN_ID, "--scope", "user");
     steps.push(updated(state.user.version, read(home.dir).user?.version, version));
-  } else if (!intact(state, skills)) {
+  } else if (!intact(state, pluginRoot)) {
+    // At the recorded version both `install` and `update` answer "already
+    // installed" and copy nothing, so the record has to go first: uninstall
+    // drops it and the cache, and the install that follows lays the
+    // marketplace's current files down again.
+    plugin("uninstall", PLUGIN_ID, "--scope", "user");
     plugin("install", PLUGIN_ID, "--scope", "user");
-    steps.push(`reinstalled ${read(home.dir).user?.version}, whose files were missing`);
+    steps.push(`reinstalled ${read(home.dir).user?.version}, whose files were missing or changed`);
   }
   if (!read(home.dir).enabled) {
     plugin("enable", PLUGIN_ID, "--scope", "user");
@@ -117,11 +122,11 @@ export function syncScopedRecords(dir) {
   return [...steps, `backed up ${RECORDS} to ${backup}`];
 }
 
-export function doctorClaude(home, { source, trusted, version, skills }) {
+export function doctorClaude(home, { source, trusted, version, skills, pluginRoot }) {
   const hint = installHint(source);
   const state = read(home.dir);
   const installed = state.user?.version;
-  const whole = intact(state, skills);
+  const whole = intact(state, pluginRoot);
   const skillsDir = join(home.dir, "skills");
   const named = (existsSync(skillsDir) ? readdirSync(skillsDir) : []).map((name) => ({
     path: join(skillsDir, name),
@@ -140,7 +145,7 @@ export function doctorClaude(home, { source, trusted, version, skills }) {
           ? `${installed}, expected ${version}`
           : whole
             ? installed
-            : `${installed}, but its files at ${state.user.installPath} are missing`,
+            : `${installed}, but its files at ${state.user.installPath} are missing or changed`,
       hint,
     ),
     check("enabled", state.enabled, state.enabled ? "yes" : "no", hint),

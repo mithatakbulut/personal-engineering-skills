@@ -21,7 +21,9 @@
 // where it is, so a release reaches the home only through this installer,
 // which trusts the hook again. A local
 // directory has no tag and stays unpinned. Claude Code homes still auto-update
-// from their marketplace's default branch. An Antigravity profile and a Kiro
+// from their marketplace's default branch, and its own install and update
+// compare versions only, so a home whose files drifted at the recorded version
+// is uninstalled and installed again here. An Antigravity profile and a Kiro
 // home get a copy of the plugin this run installs, so they too change only
 // when `update` runs.
 //
