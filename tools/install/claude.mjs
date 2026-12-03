@@ -70,9 +70,11 @@ export function installClaude(home, { source, trusted, version, pluginRoot }) {
     steps.push(updated(state.user.version, read(home.dir).user?.version, version));
   } else if (!intact(state, pluginRoot)) {
     // At the recorded version both `install` and `update` answer "already
-    // installed" and copy nothing, so the record has to go first: uninstall
-    // drops it and the cache, and the install that follows lays the
-    // marketplace's current files down again.
+    // installed" and copy nothing, and an install resolves from the
+    // marketplace clone as last fetched, so refresh it first. The record then
+    // has to go: uninstall drops it and the cache, and the install that
+    // follows lays the marketplace's current files down again.
+    plugin("marketplace", "update", MARKETPLACE);
     plugin("uninstall", PLUGIN_ID, "--scope", "user");
     plugin("install", PLUGIN_ID, "--scope", "user");
     steps.push(`reinstalled ${read(home.dir).user?.version}, whose files were missing or changed`);
