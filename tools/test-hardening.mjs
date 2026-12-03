@@ -184,14 +184,20 @@ if (action === "install") {
     mkdirSync(dirname(clone), { recursive: true });
     cpSync(pack, clone, { recursive: true });
   }
+} else if (action === "marketplace" && rest[0] === "add") {
+  log("marketplace add");
+  const known = { pes: { source: { source: "directory", path: rest[1] }, installLocation: rest[1], lastUpdated: new Date().toISOString() } };
+  mkdirSync(join(dir, "plugins"), { recursive: true });
+  writeFileSync(join(dir, "plugins", "known_marketplaces.json"), JSON.stringify(known, null, 2) + "\\n");
 }
 `;
 
 // A Claude home on a Git-style marketplace: the package tree is what this run
 // ships, the clone is what `install` resolves from, and the fake `claude`
 // refreshes the clone only on `marketplace update`. A directory marketplace
-// serves both roles from the same tree.
-function claudeFixture(tmp, { kind = "git" } = {}) {
+// serves both roles from the same tree. `records` pre-declares the marketplace
+// the way an existing home does.
+function claudeFixture(tmp, { kind = "git", records = true } = {}) {
   const marketplaceRoot = join(tmp, "marketplace");
   const clone = join(marketplaceRoot, "plugins", "pes");
   cpSync(PLUGIN_ROOT, clone, { recursive: true });
@@ -209,14 +215,16 @@ function claudeFixture(tmp, { kind = "git" } = {}) {
     join(dir, "settings.json"),
     JSON.stringify(
       {
-        extraKnownMarketplaces: { pes: { source: origin, autoUpdate: true } },
+        ...(records && { extraKnownMarketplaces: { pes: { source: origin, autoUpdate: true } } }),
         enabledPlugins: { "pes@pes": true },
       },
       null,
       2,
     ) + "\n",
   );
-  writeFileSync(join(dir, "plugins", "known_marketplaces.json"), JSON.stringify({ pes: marketplace }, null, 2) + "\n");
+  if (records) {
+    writeFileSync(join(dir, "plugins", "known_marketplaces.json"), JSON.stringify({ pes: marketplace }, null, 2) + "\n");
+  }
   const bin = join(dir, "claude");
   writeFileSync(bin, FAKE_CLAUDE);
   chmodSync(bin, 0o755);
@@ -2088,6 +2096,17 @@ test("P1 Claude Code (PES-04): a directory marketplace repairs a same-version ad
     const steps = installClaude(home, context);
     assert.match(steps[0], /reinstalled 0\.1\.0/);
     assert.equal(readFileSync(join(cache, "skills", "pes-mode", "new-reference.md"), "utf8"), "new in the same version\n");
+    assert.ok(doctorClaude(home, context).every(({ ok }) => ok));
+  });
+});
+
+test("P1 Claude Code (PES-04): a fresh home adds the marketplace and installs without an update", async () => {
+  await withTempDir((tmp) => {
+    const { home, calls, context } = claudeFixture(tmp, { kind: "directory", records: false });
+
+    const steps = installClaude(home, context);
+    assert.deepEqual(steps, [`added the pes marketplace from ${context.source.arg}`, "installed 0.1.0"]);
+    assert.deepEqual(calls(), ["marketplace add", "install"]);
     assert.ok(doctorClaude(home, context).every(({ ok }) => ok));
   });
 });

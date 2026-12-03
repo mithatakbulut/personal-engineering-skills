@@ -62,8 +62,8 @@ export function installClaude(home, { source, trusted, version, pluginRoot }) {
   let state = read(home.dir);
   if (!trustedOnly(state.sources, trusted)) return steps;
   if (!state.user) {
-    // A marketplace this run did not add was fetched once and may have aged;
-    // install copies the clone as it stands.
+    // A marketplace this run did not add may hold a clone older than this
+    // package; install copies that clone as it stands.
     if (!added) plugin("marketplace", "update", MARKETPLACE);
     plugin("install", PLUGIN_ID, "--scope", "user");
     steps.push(`installed ${read(home.dir).user?.version}`);
