@@ -42,6 +42,7 @@ export const PRESERVED_FILES = [
   "plugins/pes/skills/pr-visual-evidence/scripts/evidence.mjs",
   "plugins/pes/skills/pr-visual-evidence/scripts/evidence.test.mjs",
   "tools/install/antigravity.mjs",
+  "tools/install/claude.mjs",
   "tools/install/kiro.mjs",
 ];
 
