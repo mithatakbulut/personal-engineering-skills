@@ -352,6 +352,19 @@ function applyPesOverlays(out, relPath) {
       "Replace a stuck agent at once, without waiting for its stop to land.",
       "Cancel a stuck agent via `task_cancel` and confirm terminal status with no pending child runs via `task_status` before dispatching its replacement.",
     );
+  } else if (relPath === "skills/pes-mode/playbooks/multi-phase-plan.md") {
+    out = out.replace(
+      "3. Write the plan file. Open with what changes, the PR ids in landing order, and the dependency graph, which says which PRs are independent and branch from trunk, which wait for which, and the files each may touch. Then one section per PR.",
+      "3. Write the plan file. Open with what changes, the PR ids in landing order, and the dependency graph, which says which PRs are independent and branch from trunk, which wait for which, and the files each may touch. Tag every remaining open decision or spike (`PR0`) with the exact PRs it blocks (`blocks: PRx`) and its owner (`prototype | operator | env`); never make an earlier PR depend on a spike that only a later PR needs. Then one section per PR.",
+    );
+    out = out.replace(
+      "5. Hand back the plan path and stop. Execution starts on the operator's explicit go.",
+      "5. Hand back the plan path and stop. If any `operator`-owned decisions stay open, present concrete options and a recommendation so they can be settled in one reply before execution starts on the operator's explicit go.",
+    );
+    out = out.replace(
+      "**Reply:** the plan path, the PR ids with their dependencies and the review-gated set, and what stays unproven.",
+      "**Reply:** the plan path, the PR ids with their dependencies and the review-gated set, what stays unproven, and any `operator`-owned decision gates with options.",
+    );
   } else if (relPath === "skills/pes-mode/playbooks/feature.md") {
     if (!out.includes("capture the baseline for any existing user-visible behavior")) {
       out = out.replace(
