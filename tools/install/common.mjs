@@ -2,8 +2,8 @@
 // ids, the marketplace sources it trusts, the CLI runner, file writes, and the
 // shape of a doctor check.
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { chmodSync, chownSync, existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { chmodSync, chownSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, extname, join, resolve } from "node:path";
 
@@ -140,6 +140,36 @@ export const sameNameCheck = (detail, host) =>
 // each skill's SKILL.md.
 export const pluginIntact = (root, manifest, skills) =>
   existsSync(join(root, manifest)) && [...skills.keys()].every((name) => existsSync(join(root, "skills", name, "SKILL.md")));
+
+// Entries that never belong to the plugin: development dependencies a
+// maintainer checkout carries, Finder's cache, and the bookkeeping Claude Code
+// writes into a cache it owns.
+const IGNORED = new Set(["node_modules", ".git", ".DS_Store", ".in_use", ".orphaned_at"]);
+
+function managedFiles(root, prefix = "", files = new Map()) {
+  for (const entry of readdirSync(join(root, prefix), { withFileTypes: true })) {
+    if (IGNORED.has(entry.name)) continue;
+    const rel = prefix ? join(prefix, entry.name) : entry.name;
+    if (entry.isDirectory()) managedFiles(root, rel, files);
+    else if (entry.isFile()) files.set(rel, join(root, rel));
+  }
+  return files;
+}
+
+// A plugin tree as relative path -> SHA-256, so a copy on disk can be compared
+// with the marketplace it came from. Claude Code's own install and update
+// compare versions only, so they cannot tell a same-version release from the
+// one already there.
+const pluginDigests = (root) =>
+  new Map([...managedFiles(root)].map(([rel, path]) => [rel, createHash("sha256").update(readFileSync(path)).digest("hex")]));
+
+// Whether `root` holds the plugin at `source`, file for file.
+export function pluginMatches(root, source) {
+  if (!existsSync(root) || !existsSync(source)) return false;
+  const want = pluginDigests(source);
+  const have = pluginDigests(root);
+  return want.size === have.size && [...want].every(([rel, hash]) => have.get(rel) === hash);
+}
 
 // Every CLI runs from an empty directory. Claude Code reads `<cwd>/.claude`
 // as project settings, and from the home folder that is the main home's
