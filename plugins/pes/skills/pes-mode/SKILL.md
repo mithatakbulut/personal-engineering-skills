@@ -80,6 +80,8 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 **Session overrides:** "Don't stop" / "going to bed" / "run until done" / "be fully autonomous" → keep going up to `PR_READY`, without bypassing the no-merge default.
 
+**Supervised browser writes.** A live external service action that creates, changes, deletes, or grants access needs the operator's explicit approval through **supervised-browser** (`../supervised-browser/SKILL.md`). Full access, automatic tool approval, a previous unrelated approval, and unattended mode do not authorize it. Do not bypass the boundary through a terminal command, API, page script, another MCP tool, or a subagent.
+
 **No is an acceptable answer.** Asked whether to do something, invited to add scope, or shown an approach, reply with your real judgment. Decline, push back, or say "this doesn't earn its place" when true. A recommendation is a judgment, not a validation. Agreement is not the default, candor over sycophancy.
 
 ## Subagents

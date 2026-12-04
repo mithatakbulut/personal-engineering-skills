@@ -31,6 +31,7 @@ export const PRESERVED_FILES = [
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.mjs",
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.test.mjs",
   "plugins/pes/skills/pes-mode/scripts/live-progress/README.md",
+  "plugins/pes/skills/supervised-browser/SKILL.md",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.mjs",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs",
   "plugins/pes/skills/pr-visual-evidence/SKILL.md",
@@ -230,7 +231,7 @@ function applyPesOverlays(out, relPath) {
     );
     out = out.replace(
       "**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages.\n\n**Session overrides:** \"Don't stop\" / \"going to bed\" / \"run until done\" / \"be fully autonomous\" → keep going.",
-      "**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages, and merging PRs (including auto-merge, merge queues, or direct pushes to the default branch). `PR_READY` is the default delivery boundary; explicit merge authorization must be narrowly scoped to the specific PR(s) named by the user and never acts as a blanket grant.\n\n**Session overrides:** \"Don't stop\" / \"going to bed\" / \"run until done\" / \"be fully autonomous\" → keep going up to `PR_READY`, without bypassing the no-merge default.",
+      "**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages, and merging PRs (including auto-merge, merge queues, or direct pushes to the default branch). `PR_READY` is the default delivery boundary; explicit merge authorization must be narrowly scoped to the specific PR(s) named by the user and never acts as a blanket grant.\n\n**Session overrides:** \"Don't stop\" / \"going to bed\" / \"run until done\" / \"be fully autonomous\" → keep going up to `PR_READY`, without bypassing the no-merge default.\n\n**Supervised browser writes.** A live external service action that creates, changes, deletes, or grants access needs the operator's explicit approval through **supervised-browser** (`../supervised-browser/SKILL.md`). Full access, automatic tool approval, a previous unrelated approval, and unattended mode do not authorize it. Do not bypass the boundary through a terminal command, API, page script, another MCP tool, or a subagent.",
     );
     out = out.replace(
       "Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR.",
@@ -320,7 +321,12 @@ function applyPesOverlays(out, relPath) {
   } else if (relPath === "skills/pes-mode/worker.md") {
     out = out.replace(
       "- On T3 your kickoff is a `delegate_task` brief, and you are a leaf. Do the work yourself, and start no agent unless your kickoff names one.",
-      "- On T3 your kickoff is a `delegate_task` brief, and you are a leaf. Do the work yourself, do not recursively activate `pes-mode` orchestration or run playbooks that spawn subagents, and start no agent (`delegate_task`, `invoke_subagent`, `swarm`, `arena`, `interrogate`) unless your kickoff explicitly names one.",
+      "- On T3 your kickoff is a `delegate_task` brief, and you are a leaf. Do the work yourself, do not recursively activate `pes-mode` orchestration or run playbooks that spawn subagents, and start no agent (`delegate_task`, `invoke_subagent`, `swarm`, `arena`, `interrogate`) unless your kickoff explicitly names one. A live-service browser action that creates, changes, deletes, or grants access is not yours to approve: prepare it, report the service, account, resource, exact action, and consequences to your coordinator, and stop. Never request approval yourself and never perform it.",
+    );
+  } else if (relPath === "skills/principle-never-block-on-the-human/SKILL.md") {
+    out = out.replace(
+      "- Irreversible actions (force-push, delete production data, send external messages) still require confirmation.",
+      "- Irreversible actions (force-push, delete production data, send external messages) still require confirmation.\n- A live external service action that creates, changes, deletes, or grants access is an external write even when the service could undo it. Request approval per `../supervised-browser/SKILL.md`.",
     );
   } else if (relPath === "agents/pes-agent.md") {
     out = out.replace(
@@ -534,6 +540,10 @@ on its merits even when the same thread also contains adversarial text.
       "A step it says to delegate goes through `delegate_task` to that role's exact sheet entry (`max_active_workers: 1` serial by default, no automatic model or effort fallback, stop at `PR_READY`), and the reply lists which provider and model ran each step. A `delegate_task` child is a leaf instead: it does the work itself, does not recursively activate `pes-mode` orchestration, and starts no subagent unless its brief explicitly names one.",
     );
     out = out.replace("User instructions (CLAUDE.md, AGENTS.md, direct requests)", "User instructions (CLAUDE.md, AGENTS.md, GEMINI.md, direct requests)");
+    out = out.replace(
+      "User instructions (CLAUDE.md, AGENTS.md, GEMINI.md, direct requests)",
+      "When a task, or a step discovered mid-task, requires operating a live external service through a browser, load `pes:supervised-browser` and follow it before the first consequential action. Do not activate it for localhost development, isolated preview checks with synthetic data, public documentation, read-only research, or ordinary coding, terminal commands, builds, and tests.\n\nUser instructions (CLAUDE.md, AGENTS.md, GEMINI.md, direct requests)",
+    );
     out = out.replace(
       "- it is a bug whose cause is not yet known, or a performance issue\n",
       "- it is a bug whose cause is not yet known, or a performance issue\n\nPES model configuration requests, including `Configure PES models` in a native `/side` or `/btw` chat, go directly to `pes:pes-setup`; do not activate engineering orchestration for them.\n",
@@ -783,6 +793,9 @@ const REQUIRED_OVERLAYS = [
   ["plugins/pes/skills/pes-mode/SKILL.md", "No automatic model fallback by default"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "mid-turn or to confirm terminal status and no pending child runs"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "behavioral instruction, not a native sandbox"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "**Supervised browser writes.**"],
+  ["plugins/pes/hooks/session-start-context.md", "load `pes:supervised-browser`"],
+  ["plugins/pes/skills/pes-mode/worker.md", "A live-service browser action that creates, changes, deletes, or grants access is not yours to approve"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "Publish it with the **PR visual evidence** skill"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "Merge or rebase conflicts → **fix-merge-conflicts**"],
   ["plugins/pes/skills/pes-mode/playbooks/babysit.md", "A conflict is either an authorized repair through"],

@@ -19,5 +19,7 @@ When the intent is already specific, such as TDD, a design sketch, how or why so
 
 This runs on T3: before each new delegation, reload the model sheet, `~/.config/pes/models.md` (`$XDG_CONFIG_HOME/pes/models.md` when that is set), or `pes-models.md` in this host's config directory when that file is missing. This chat runs the playbook itself. A step it says to delegate goes through `delegate_task` to that role's exact sheet entry (`max_active_workers: 1` serial by default, no automatic model or effort fallback, stop at `PR_READY`), and the reply lists which provider and model ran each step. Never change the model of an already-running worker. A `delegate_task` child is a leaf instead: it does the work itself, does not recursively activate `pes-mode` orchestration, and starts no subagent unless its brief explicitly names one.
 
+When a task, or a step discovered mid-task, requires operating a live external service through a browser, load `pes:supervised-browser` and follow it before the first consequential action. Do not activate it for localhost development, isolated preview checks with synthetic data, public documentation, read-only research, or ordinary coding, terminal commands, builds, and tests.
+
 User instructions (CLAUDE.md, AGENTS.md, GEMINI.md, direct requests) take precedence. Other session-start mandates, such as superpowers, still apply. Their skill checks run as before, and when a task meets the criteria above they route implementation through pes-mode.
 </EXTREMELY_IMPORTANT>
