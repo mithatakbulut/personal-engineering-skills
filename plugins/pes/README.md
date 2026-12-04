@@ -11,6 +11,7 @@ Tell `pes-mode` your goal and it runs the workflow that fits: reproduce and root
 - A session-start hook that tells each chat T3 Code starts when to enter `pes-mode`, unless your model sheet turns it off.
 - Local scripts for watching pull requests, checking plans, auditing worktrees, and publishing PR evidence through GitHub's native attachment store.
 - A PR evidence workflow (`pr-visual-evidence`) that captures real before/after screenshots, short recordings, terminal or API output, and benchmark results without committing media to the repository.
+- A supervised browser policy (`supervised-browser`) that loads automatically when a task needs a live external service and asks before consequential changes, even under Full access.
 - PES policy defaults for serial delegation, configured model and effort, and PR delivery at `PR_READY`.
 
 ## Data handling
