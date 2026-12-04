@@ -49,6 +49,16 @@ authorization.
    `task_cancel`, read `task_status` until it is terminal with no pending child
    runs, then dispatch a fresh owner with the original brief and the prior
    report. Never dispatch a replacement beside a run that may still write.
+   **Bounded escalation.** With `# adaptive routing: on` and a validated
+   `escalation target:` in the model sheet, one escalation per PR may follow the
+   pes-mode Subagents rules when the work shows evidenced complexity or repeated
+   attempts fail on the same verified root cause. A new review finding, a flaky
+   test, broken infrastructure, an unclear acceptance contract, or an
+   unavailable provider is not a trigger. The fresh owner gets the bounded
+   handoff and the decision goes in the dispatch ledger with its trigger,
+   rationale, requested and observed target and options, and escalation count.
+   After one escalation without a resolved root cause, stop and report a blocker
+   instead of escalating again.
 10. **Keep scheduled ticks no-merge.** A `schedule_task` prompt for unattended
     work names this file explicitly and repeats the no-merge rule. Delete the
     schedule when the stack reaches `PR_READY` or is abandoned.

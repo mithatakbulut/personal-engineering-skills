@@ -253,8 +253,21 @@ function assertPolicy(pluginRoot) {
   assert.doesNotMatch(pesMode, /replaces a stuck agent at once, without waiting for its stop/);
   assert.match(pesMode, /No automatic model fallback by default/);
   assert.match(pesMode, /# adaptive effort: on/);
+  assert.match(pesMode, /# adaptive routing: on/);
+  assert.match(pesMode, /Adaptive model routing is opt-in and bounded/);
+  assert.match(pesMode, /one fresh worker on that target per task or per PR/);
+  assert.match(pesMode, /is not an escalation trigger/);
+  assert.match(pesMode, /Record the trigger, rationale, requested and observed model and options, and the escalation count in the dispatch ledger/);
   assert.match(pesMode, /max_active_workers: 1/);
   assert.match(pesMode, /call `task_status` only when a result is needed mid-turn or to confirm terminal status and no pending child runs/);
+
+  const setup = readFileSync(join(pluginRoot, "skills/pes-setup/SKILL.md"), "utf8");
+  assert.match(setup, /Treat `# adaptive routing: on` and one `escalation target:` line as opt-in settings/);
+  assert.match(setup, /keep them when present, and never add them during full setup/);
+
+  const stackPlaybook = readFileSync(join(pluginRoot, "skills/pes-mode/playbooks/autopilot-stack.md"), "utf8");
+  assert.match(stackPlaybook, /Bounded escalation/);
+  assert.match(stackPlaybook, /one escalation per PR/);
 
   const arena = readFileSync(join(pluginRoot, "skills/arena/SKILL.md"), "utf8");
   assert.doesNotMatch(arena, /Spawn all N subagents in one message/);
@@ -420,6 +433,35 @@ function assertHookPolicy(hook) {
 
 test("P0 Policy: no automatic model fallback or unguarded adaptive effort", () => {
   assertPolicy(PLUGIN_ROOT);
+});
+
+test("P0 Policy: adaptive routing is opt-in, bounded, and covers six documented scenarios", () => {
+  const policy = readFileSync(join(ROOT, "config", "policy.md"), "utf8");
+  for (const marker of [
+    /# adaptive routing: on/,
+    /escalation target: <providerInstanceId>\/<modelId>/,
+    /It does not enable adaptive effort/,
+    /is never replaced by another model, provider, or parent target/,
+    /The supervisor may escalate once per task or per PR/,
+    /same verified root cause/,
+    /is not an escalation trigger/,
+    /After one escalation without resolving the same root cause, stop and report a blocker/,
+    /\| Disabled or default \|/,
+    /\| Ordinary fix \|/,
+    /\| Justified escalation \|/,
+    /\| Infrastructure failure \|/,
+    /\| Unavailable target \|/,
+    /\| Exhausted budget \|/,
+    /Time to verified PR/,
+    /Review-fix rounds/,
+    /Cost and quota/,
+  ]) {
+    assert.match(policy, marker, marker.source);
+  }
+
+  const example = readFileSync(join(ROOT, "config", "models.example.md"), "utf8");
+  assert.match(example, /# adaptive routing: off/);
+  assert.match(example, /# escalation target:/);
 });
 
 test("P1 Supervised browser: the no-block principle names the external-write exception", () => {

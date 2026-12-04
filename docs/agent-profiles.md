@@ -23,6 +23,8 @@ Use upstream setup (e.g. `/setup-pstack` as documented by the primary port) to g
 execution:
   max_active_workers: 1
   allow_silent_fallback: false
+  adaptive_routing: false
+  max_escalations: 1
   default_stop: pr_ready
   max_review_rounds: 2
   max_repair_rounds: 2
@@ -31,7 +33,7 @@ profiles:
   reviewer: { provider_instance: REQUIRED, model: REQUIRED, effort: REQUIRED }
 ```
 
-The exact config schema belongs to Phase 0. Prefer a single source of truth; omit unsupported options rather than inventing them, and do not silently downgrade in strict runs.
+The exact config schema belongs to Phase 0. Prefer a single source of truth; omit unsupported options rather than inventing them, and do not silently downgrade in strict runs. Adaptive routing is a separate, off-by-default opt-in that authorizes at most one escalation per task or PR to one explicit target. It never relaxes `max_active_workers: 1`, the no-fallback rule, independent review, exact-head verification, or the no-merge default, and `max_review_rounds`/`max_repair_rounds` still bound the ordinary fix loop.
 
 ## T3 native dispatch contract (conceptual)
 

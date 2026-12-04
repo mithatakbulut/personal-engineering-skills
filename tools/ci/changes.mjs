@@ -38,6 +38,7 @@ export const PRESERVED_FILES = [
   "plugins/pes/skills/supervised-browser/SKILL.md",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.mjs",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs",
+  "plugins/pes/skills/pes-setup/scripts/t3-sheet.mjs",
   "plugins/pes/skills/pr-visual-evidence/SKILL.md",
   "plugins/pes/skills/pr-visual-evidence/references/playwright-capture.md",
   "plugins/pes/skills/pr-visual-evidence/scripts/evidence.mjs",

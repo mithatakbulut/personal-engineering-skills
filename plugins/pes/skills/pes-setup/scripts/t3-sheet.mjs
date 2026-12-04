@@ -93,6 +93,25 @@ export function checkSheet(sheet, { roles, defaults, catalog, retired = [] }) {
       if (!HOOK_VALUES.includes(value)) problems.push(`session hook: "${value}" is not on or off`);
       continue;
     }
+    if (key === "escalation target") {
+      if (value.includes(",")) {
+        problems.push("escalation target: takes one entry, not a list");
+        continue;
+      }
+      let entry;
+      try {
+        entry = parseEntry(value);
+      } catch (err) {
+        problems.push(`escalation target: ${err.message}`);
+        continue;
+      }
+      if (!entry) {
+        problems.push("escalation target: needs an explicit <providerInstanceId>/<modelId> target, not inherit-parent or auto");
+        continue;
+      }
+      problems.push(...checkTarget(entry, catalog).map((p) => `escalation target: ${p}`));
+      continue;
+    }
     if (key === "default effort") {
       problems.push("default effort: T3 entries carry their own options; delete this line");
       continue;

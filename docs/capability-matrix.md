@@ -37,7 +37,10 @@ parent.
 
 PES never substitutes a rejected target. `inherit-parent`/`auto` means "omit
 `target`", not "pick another model". Adaptive effort is off unless the sheet
-sets `# adaptive effort: on`.
+sets `# adaptive effort: on`. Adaptive model routing is a separate opt-in: it
+stays off unless the sheet also sets `# adaptive routing: on` with one validated
+`escalation target:` line, and enabling it authorizes neither an effort change
+nor a fallback.
 
 ## Permission boundaries
 
