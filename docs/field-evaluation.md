@@ -12,6 +12,7 @@ Copy one block per real task:
 - **Coordinator**: `antigravity/gemini-4-hydrogen` (`medium`) | other
 - **Workers Dispatched (in order)**:
   1. Role: `<role>` | Target: `<provider/model option>` | `executedModel`: `<value or unknown>` | Outcome: `PASS / FAIL / INTERRUPTED`
+- **Adaptive routing**: Flag (`on / off`) | Trigger and rationale | Requested / observed `escalation target:` | Escalation count (`0 / 1+`)
 - **Serial Compliance**: `max_active_workers <= 1` maintained? (`yes / no`)
 - **Skill Discovery**: Any missing skill, shadowing, or OpenCode path issue? (`none / details`)
 - **Verification & Review**:
@@ -22,6 +23,10 @@ Copy one block per real task:
 - **Observed Friction / Gap**: `<exact symptom, or "none">`
 - **Smallest Fix Needed?**: `none (keep as-is) | config/policy tweak | project test/AGENTS.md | upstream issue | candidate custom skill`
 ```
+
+## Comparing routing policies
+
+Compare an opt-in routing task class against the fixed-routing baseline on the same repository and acceptance contract. Track time to verified PR, review-fix rounds that produced a new head, and cost or quota where the host reports it (record `unknown` otherwise). Do not attribute a difference to routing when effort, review depth, or serial settings also changed; see `config/policy.md`.
 
 ## Promotion Criteria for New Custom Skills
 

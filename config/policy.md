@@ -12,6 +12,40 @@ Applies on top of `plugins/pes` (`pes-mode` + bundled `file-pr`, `leaving-pr-com
 - Delegated leaf workers must not recursively activate `pes-mode` orchestration or spawn subagents unless their kickoff brief explicitly authorizes it.
 - Record `requested` (`providerInstanceId`, `model`, `options`) and `observed` (`executedModel`, `options`) for every delegated task. Mark `executedModel: null` as `unknown` (observed on Antigravity and OpenCode).
 
+### 1.1 Adaptive model routing (opt-in, off by default)
+
+Adaptive model routing is an instruction-based policy, like adaptive effort and the no-fallback rule. It is disabled unless `~/.config/pes/models.md` contains both lines:
+
+```markdown
+# adaptive routing: on
+escalation target: <providerInstanceId>/<modelId> <optionId>=<value>
+```
+
+- **Independent controls.** The `# adaptive routing` flag authorizes only the supervisor choice below. It does not enable adaptive effort or permit substituting a target after `delegate_task` rejects one. The escalation target uses its explicitly configured options without adjusting them. Each stays off unless configured or requested on its own.
+- **Explicit target.** The target is one concrete entry the operator authorized and the sheet validator accepted against `orchestrator_capabilities`. `inherit-parent`, `auto`, and lists are not valid escalation targets. An unavailable target is reported with its exact error and is never replaced by another model, provider, or parent target.
+- **Trigger.** The configured role target stays in use for routine implementation and straightforward fixes. The supervisor may escalate once per task or per PR when the work shows evidenced complexity (concurrency, authorization or isolation invariants, cross-layer contracts, state-machine correctness) or after repeated attempts fail on the same verified root cause. A single new review finding, a flaky test, broken infrastructure, an unclear acceptance contract, or an unavailable provider is investigated separately and is not an escalation trigger.
+- **Bounded handoff.** A fresh worker receives the task, exact candidate head SHA, verified findings, previous attempts, affected files, reproduction, and acceptance criteria. Never replace a worker while it or its child runs can still write. Cancel it, confirm terminal status with no pending child runs, then dispatch.
+- **Preserved gates.** Serial execution (`max_active_workers: 1`), the leaf-worker boundary, independent review, exact-head verification, and the no-merge default are unchanged during and after an escalation.
+- **Ledger.** Each decision records the trigger, rationale, requested and observed model and options, and the escalation count in the dispatch ledger.
+- **Exhaustion.** After one escalation without resolving the same root cause, stop and report a blocker for operator input instead of escalating again.
+
+| Scenario | Expected behavior |
+|---|---|
+| Disabled or default | No flag and no target: the configured role target runs; behavior is exactly as before. |
+| Ordinary fix | Routing on, but the fix is routine and the root cause is not repeated: stay on the role target; a new finding does not escalate. |
+| Justified escalation | Evidenced complexity or repeated failure on the same verified root cause: at most one escalation to the authorized target with the bounded handoff. |
+| Infrastructure failure | Flaky test, CI or provider outage, unclear acceptance contract: investigate separately; no escalation. |
+| Unavailable target | The escalation target is rejected by `delegate_task` or missing from the catalog: report the exact target and error and surface a blocker; no substitution. |
+| Exhausted budget | One escalation does not resolve the root cause: stop and request operator input; no second loop. |
+
+To compare opt-in routing with the fixed-routing baseline, hold the repository, task class, base SHA, verification command, and review profile constant, and change only the sheet. Record per task or PR:
+
+- **Time to verified PR**, from first dispatch to `PR_READY`.
+- **Review-fix rounds**, counting each verified review finding that produces a new head.
+- **Cost and quota** where the host reports them; otherwise record `unknown` and do not infer a saving.
+
+Report medians over comparable tasks and name confounders such as task difficulty, provider latency, and flaky checks. A campaign that also changes effort, review depth, or serial settings measures those changes, not routing, and an unobservable quota is not evidence.
+
 ## 2. No-Merge Default
 
 - Default stop point is a verified, merge-ready PR (`PR_READY`).
@@ -21,7 +55,7 @@ Applies on top of `plugins/pes` (`pes-mode` + bundled `file-pr`, `leaving-pr-com
 
 ## 3. Enforcement Boundary
 
-- The behavioral rules above (serial execution, no-fallback, no-merge, effort preservation, leaf non-recursion, untrusted-comment handling, supervised browser approval) are **instruction-based policies** enforced through skill, hook, and overlay prompts — not a deterministic runtime enforcement engine.
+- The behavioral rules above (serial execution, no-fallback, opt-in adaptive routing and adaptive effort, no-merge, effort preservation, leaf non-recursion, untrusted-comment handling, supervised browser approval) are **instruction-based policies** enforced through skill, hook, and overlay prompts — not a deterministic runtime enforcement engine.
 - Deterministic guarantees are provided only by the distribution validator (`tools/validate-pes.mjs`) and installer/uninstaller tooling (`tools/install/*.mjs`).
 
 ## 4. Complementary PR Skills

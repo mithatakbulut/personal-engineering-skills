@@ -34,6 +34,7 @@ export const PRESERVED_FILES = [
   "plugins/pes/skills/supervised-browser/SKILL.md",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.mjs",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs",
+  "plugins/pes/skills/pes-setup/scripts/t3-sheet.mjs",
   "plugins/pes/skills/pr-visual-evidence/SKILL.md",
   "plugins/pes/skills/pr-visual-evidence/references/playwright-capture.md",
   "plugins/pes/skills/pr-visual-evidence/scripts/evidence.mjs",
@@ -242,6 +243,10 @@ function applyPesOverlays(out, relPath) {
       "**Respect configured models and reasoning options (adaptive effort off by default).** Start from the role's line in `~/.config/pes/models.md` or its default in [Models](#models), and use its exact model and reasoning option (`effort` on Claude, `reasoningEffort` on Codex and Grok, `thought_level` on Antigravity, `variant` on OpenCode). Never automatically raise or lower a configured reasoning level unless `# adaptive effort: on` is explicitly configured in the sheet or the user explicitly asks for a different level for this task. No role runs above `xhigh`. Opus 5.5 runs at standard speed, so leave out `fastMode`, which on T3 is a priced fast mode. Verification always runs on the `swarm workers` entry (default in the **swarm** skill's Models section). **No automatic model fallback by default:** if `delegate_task` rejects a configured target (`model_unavailable`, disabled provider, or invalid target), never substitute another model, provider, or parent target (`omit target`). Report the exact rejected target and error, and stop the affected step (or mark a required review gate `BLOCKED: independent review`).\n\n**Serial execution by default (`max_active_workers: 1`).** Dispatch at most one active `delegate_task` worker at a time across every workflow (`arena`, `swarm`, `interrogate`, retries, recovery, and replacement after cancellation), unless the user explicitly asks for parallel execution. Wait for the active worker to reach a terminal state and confirm via `task_status` that no pending child runs remain (`hasPendingChildRuns` false or absent) before dispatching the next worker.",
     );
     out = out.replace(
+      "unless the user explicitly asks for parallel execution. Wait for the active worker to reach a terminal state and confirm via `task_status` that no pending child runs remain (`hasPendingChildRuns` false or absent) before dispatching the next worker.",
+      "unless the user explicitly asks for parallel execution. Wait for the active worker to reach a terminal state and confirm via `task_status` that no pending child runs remain (`hasPendingChildRuns` false or absent) before dispatching the next worker.\n\n**Adaptive model routing is opt-in and bounded.** It is separate from adaptive effort and from automatic model fallback, and the sheet authorizes each one independently. It stays off and behavior is unchanged unless `~/.config/pes/models.md` carries `# adaptive routing: on` plus one `escalation target: <providerInstanceId>/<modelId> <optionId>=<value>` line, read fresh before each delegation like any role line. With it on, the supervisor may start one fresh worker on that target per task or per PR, when the work shows evidenced complexity (concurrency, authorization or isolation invariants, cross-layer contracts, state-machine correctness) or when repeated attempts fail on the same verified root cause. A single new review finding, a flaky test, broken infrastructure, an unclear acceptance contract, or an unavailable provider is not an escalation trigger and is investigated separately. The bounded handoff carries the task, the exact candidate head SHA, verified findings, previous attempts, affected files, reproduction, and acceptance criteria. Never replace a worker while it or its child runs can still write; cancel it and confirm terminal status with no pending child runs first. Escalation preserves serial execution, the leaf boundary, no-merge delivery, independent review, and exact-head verification. Report a rejected or unavailable escalation target with its exact error and surface a blocker instead of substituting another model, provider, or parent target. If one escalation does not resolve the same root cause, stop and report a blocker rather than escalating again. Record the trigger, rationale, requested and observed model and options, and the escalation count in the dispatch ledger.",
+    );
+    out = out.replace(
       "When you are a `delegate_task` child, you are a leaf. Do the work yourself, and start no subagent unless your brief names one.",
       "When you are a `delegate_task` child, you are a leaf: do the work yourself, do not recursively activate `pes-mode` orchestration or run playbooks that spawn subagents, and start no subagent unless your brief explicitly names one.",
     );
@@ -317,6 +322,14 @@ function applyPesOverlays(out, relPath) {
     out = out.replace(
       "Tell the user the sheet was written and that it applies to new sessions.",
       "Tell the user the sheet was written and that it applies to future delegations, including in active coordinators; running workers retain their model.",
+    );
+    out = out.replace(
+      "Future delegations reload the sheet; existing workers keep their original model.",
+      "Future delegations reload the sheet; existing workers keep their original model. Treat `# adaptive routing: on` and one `escalation target:` line as opt-in settings in quick edit: add, replace, or remove them only when the user asks, keep the target a concrete `<providerInstanceId>/<modelId>` entry with its options (never `inherit-parent`, `auto`, or a list), and validate it like a role entry. Enabling adaptive routing authorizes neither adaptive effort nor model fallback; use the escalation target’s explicitly configured options unchanged.",
+    );
+    out = out.replace(
+      "is from a retired role. Drop it.",
+      "is from a retired role. Drop it. The opt-in `# adaptive routing` line and one validated `escalation target:` line are not roles: keep them when present, and never add them during full setup.",
     );
   } else if (relPath === "skills/pes-mode/worker.md") {
     out = out.replace(
@@ -796,11 +809,14 @@ const REQUIRED_OVERLAYS = [
   ["plugins/pes/skills/pes-mode/SKILL.md", "**Supervised browser writes.**"],
   ["plugins/pes/hooks/session-start-context.md", "load `pes:supervised-browser`"],
   ["plugins/pes/skills/pes-mode/worker.md", "A live-service browser action that creates, changes, deletes, or grants access is not yours to approve"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "Adaptive model routing is opt-in and bounded"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "Publish it with the **PR visual evidence** skill"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "Merge or rebase conflicts → **fix-merge-conflicts**"],
   ["plugins/pes/skills/pes-mode/playbooks/babysit.md", "A conflict is either an authorized repair through"],
   ["plugins/pes/skills/babysit-pr/SKILL.md", "load `../fix-merge-conflicts/SKILL.md`"],
   ["plugins/pes/skills/pes-setup/SKILL.md", "## Native side chat and quick edit"],
+  ["plugins/pes/skills/pes-setup/SKILL.md", "Treat `# adaptive routing: on` and one `escalation target:` line as opt-in settings"],
+  ["plugins/pes/skills/pes-setup/SKILL.md", "keep them when present, and never add them during full setup"],
   ["plugins/pes/skills/arena/SKILL.md", "No automatic model fallback"],
   ["plugins/pes/skills/swarm/SKILL.md", "No automatic model fallback"],
   ["plugins/pes/skills/interrogate/SKILL.md", "sequentially"],

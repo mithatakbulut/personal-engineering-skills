@@ -112,3 +112,27 @@ test('duplicate roles, unknown targets, and malformed options never reach the sh
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('an opt-in escalation target is optional, single, explicit, and validated', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pes-sheet-escalation-'));
+  try {
+    const sheet = join(dir, 'models.md'), baseline = join(dir, 'baseline'), candidate = join(dir, 'candidate'), cat = join(dir, 'catalog');
+    for (const [path, value] of [[sheet, initial], [baseline, initial], [cat, JSON.stringify(catalog)]]) writeFileSync(path, value);
+    const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+    const optIn = initial + '# adaptive routing: on\nescalation target: gemini/gemini-test\n';
+    writeFileSync(candidate, optIn);
+    assert.equal(run('save', sheet, baseline, cat, candidate).status, 0);
+    assert.equal(readFileSync(sheet, 'utf8'), optIn);
+    writeFileSync(baseline, optIn);
+    for (const bad of [
+      optIn.replace('escalation target: gemini/gemini-test', 'escalation target: inherit-parent'),
+      optIn.replace('escalation target: gemini/gemini-test', 'escalation target: gpt/gpt-test, gemini/gemini-test'),
+      optIn.replace('escalation target: gemini/gemini-test', 'escalation target: gpt/missing-model'),
+      optIn + 'escalation target: gpt/gpt-test\n',
+    ]) {
+      writeFileSync(candidate, bad);
+      assert.notEqual(run('save', sheet, baseline, cat, candidate).status, 0, bad);
+      assert.equal(readFileSync(sheet, 'utf8'), optIn);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
