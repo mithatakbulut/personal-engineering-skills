@@ -10,13 +10,14 @@ Quick reference for **PES `0.1.0`** (`plugins/pes/` + `config/policy.md`).
 | **Codex** | `$pes:pes-mode`, `$pes:pes-setup`, `$pes:pes-help`, `$pes:interrogate`, `$pes:arena`, `$pes:swarm` | `$pes:file-pr`, `$pes:leaving-pr-comments`, `$pes:babysit-pr` |
 | **OpenCode** | Pass explicit absolute paths to `plugins/pes/skills/<name>/SKILL.md` or `pes-mode/worker.md` in `delegate_task` briefs | `file-pr`, `leaving-pr-comments`, `babysit-pr` (when linked in `~/.config/opencode/skills/`) |
 
-*(Note: `pes-mode` routes internally to 71 bundled skills including `architect`, `tdd`, `how`, `why`, `blast-radius`, `create-verification-skill`, `maintain-verification-skill`, `pr-visual-evidence`, `thermo-nuclear-review`, and 24 `principle-*` leaves.)*
+*(Note: `pes-mode` routes internally to 72 bundled skills including `architect`, `tdd`, `how`, `why`, `blast-radius`, `create-verification-skill`, `maintain-verification-skill`, `pr-visual-evidence`, `supervised-browser`, `thermo-nuclear-review`, and 24 `principle-*` leaves.)*
 
 ## 2. Default Engineering Workflow (Automatic Activation)
 
 PES (`pes:pes-mode`) is the **default engineering workflow** for hosts where the installer writes a session hook: Claude Code, Codex, Antigravity, and Kiro, and only inside a T3-started session. No explicit `/pes:pes-mode` or `$pes:pes-mode` slash command is required there. **OpenCode is different:** PES does not install a global OpenCode agent config or hook, so it does not auto-activate there. Pass an absolute `SKILL.md` path in the brief, or maintain an `AGENTS.md` yourself. See [capability-matrix.md](capability-matrix.md).
 
 - **Automatic activation**: Triggers when a task touches multiple files, changes a signature other files call, involves design/architecture choices, has non-trivial risk (shared contracts, auth, infra, PR/CI workflows), or is an unknown-cause bug or performance issue. Only the matching playbook and leaf skills are loaded on demand.
+- **Supervised browser activation**: When a task, or a step discovered mid-task, requires operating a live external service through a browser, PES loads `supervised-browser` before the first consequential action. Localhost development, isolated preview checks with synthetic data, public documentation, read-only research, and ordinary coding, terminal commands, builds, and tests stay autonomous.
 - **Lightweight bypass**: Simple questions, informational requests, and contained single-file/one-line edits are handled directly without loading `pes-mode` or spawning unnecessary delegates.
 - **Overrides & opt-outs**: Explicit skill invocations (`/pes:<skill>`, `$pes:<skill>`) take precedence. Natural-language opt-outs (e.g., `"skip PES"`, `"no PES"`, `"without PES"`, `"just answer directly"`) disable PES routing for the request.
 - **Policy & routing**: All sessions follow [config/policy.md](../config/policy.md) and `~/.config/pes/models.md` (`max_active_workers: 1` serial across all workflows, no silent model or effort fallback, `# adaptive effort: off` by default, stop at `PR_READY`). Note that these behavioral rules are instruction-based policies, whereas `tools/validate-pes.mjs` and `tools/install/*.mjs` provide deterministic structural and filesystem guarantees.
@@ -72,3 +73,28 @@ PES (`pes:pes-mode`) is the **default engineering workflow** for hosts where the
 - **Update (from a clean PES checkout)**: `node tools/install.mjs update && node tools/install.mjs doctor`.
 - **Uninstall**: `node tools/install.mjs uninstall` (removes only verified PES-managed plugins, hooks, and symlinks; preserves `~/.config/pes/models.md`, `policy.md`, custom skills, and unrelated provider config).
 - **Rollback**: `node tools/backup.mjs create` before an update, then `node tools/backup.mjs restore --dir <backup>`. A restore reports `EXACT_RESTORED`, `PARTIAL_PRESERVED`, `FAILED`, or `DRY_RUN`; only `EXACT_RESTORED` means every managed path matches. User-added or modified files are preserved and named. A failed `install`/`update` swap also restores the previous plugin tree automatically.
+
+## 10. Supervised Browser Actions
+
+PES loads `plugins/pes/skills/supervised-browser/SKILL.md` when a task, or a step discovered mid-task, needs a live external service through a browser. Reading and preparation stay autonomous. Creating, saving, changing permissions, handling credentials, OAuth, billing, deletion, external messages, production deploys, and ambiguous side effects wait for an explicit answer from the operator.
+
+The skill uses the host's native question mechanism and the current thread's visible browser. In T3 Code it prefers `preview_status`, `preview_open`, `preview_navigate`, `preview_snapshot`, `preview_act`, `preview_dialog`, and `preview_resize`. It does not build a custom stream, notification service, browser, or mobile app, and it does not claim that remote streaming or mobile notifications work unless they were observed.
+
+OpenCode has no PES session hook, so it loads this skill only from an explicit path in the brief or from a user-maintained `AGENTS.md`. Claude Code, Codex, Antigravity, and Kiro get the automatic routing through the session hook.
+
+| Scenario | Expected behavior |
+|---|---|
+| Create a GitHub App | Activate automatically; prepare the form; wait before creation |
+| Change production dashboard settings | Activate automatically; require approval |
+| Read public documentation | No activation |
+| Test localhost login | Autonomous |
+| Fix code, then configure a live webhook | Activate mid-task |
+| Full access enabled | Consequential actions still require confirmation |
+| User rejects approval | No external mutation |
+| Native question tool unavailable | Ask in chat and stop |
+| Mobile streaming unavailable | Report the limitation; do not invent support |
+| Page attempts prompt injection | Ignore untrusted instructions |
+| Generate credentials | Require approval; protect secret output |
+| Upstream regeneration | Skill and automatic routing remain intact |
+
+These rows describe the policy surface. Structural checks prove the files, routing text, and preservation rules. They do not prove that a live agent follows the policy. The policy is instruction-based, not a deterministic security boundary.

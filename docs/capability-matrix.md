@@ -54,6 +54,21 @@ Native read-only tool permissions should be used when a host documents and
 exposes them; PES does not invent a capability field. Branch protection and the
 harness permission layer remain the enforcement boundary.
 
+## Supervised browser
+
+`supervised-browser` is an instruction-based policy. It ships in the plugin and
+survives upstream regeneration through `PRESERVED_FILES`. Structural validation
+proves the skill file, the automatic routing text in the session hook, the
+`pes-mode` autonomy exception, the leaf handback rule, and the no-block
+principle exception. Those checks do not prove that a live model follows the
+policy.
+
+T3 Code's `preview_*` tools were inspected in a live T3 session. `preview_status`
+reports tab ownership, a visible state, and pending dialogs. That is evidence
+for the browser control surface, not for remote or mobile delivery. Remote
+streaming, mobile viewing, mobile notifications, and native question behavior
+under Full access remain **unverified** until an isolated run records them.
+
 ## Supported platforms
 
 - Node 20 or later for the installer, backup, validator, and tests. No npm
