@@ -563,6 +563,12 @@ test("P1 Sync: transformText applies PES policy to pristine upstream inputs", ()
   assert.match(worker, /A live-service browser action that creates, changes, deletes, or grants access is not yours to approve/);
   assert.match(worker, /Never request approval yourself and never perform it/);
 
+  assert.equal(transformText("# Poteto help\n\nBody\n", "skills/pes-help/SKILL.md"), "# PES Help\n\nBody\n");
+  assert.match(
+    transformText("- Skill names differ by harness: `/pes:pes-mode` on Claude Code, `$pes:pes-mode` on Codex, and `/pes-mode` on Kiro.\n", "skills/pes-help/SKILL.md"),
+    /`\/pes-mode` on Antigravity and Kiro/,
+  );
+
   const noBlock = transformText(
     "- Irreversible actions (force-push, delete production data, send external messages) still require confirmation.\n",
     "skills/principle-never-block-on-the-human/SKILL.md",
@@ -662,8 +668,12 @@ test("P1 Sync: full regeneration preserves policy overlays, attribution, and sta
     const manifests = ["antigravity", "claude", "codex"].map((host) => JSON.parse(read(`.${host}-plugin/plugin.json`)));    for (const manifest of manifests) {
       assert.equal(manifest.name, "pes");
       assert.equal(manifest.author.name, "PES Maintainers");
-      assert.equal(manifest.description, "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.");
+      assert.equal(manifest.description, "Structured engineering workflows for AI coding agents: plan, implement, independently review, verify, and deliver software changes.");
     }
+    assert.deepEqual(manifests[1].keywords, manifests[2].keywords);
+    assert.ok(manifests[1].keywords.includes("ai-coding-agents"));
+    assert.ok(!manifests[1].keywords.includes("parallel-agents"));
+    assert.equal(manifests[2].interface.shortDescription, "Plan, implement, independently review, verify, and deliver software changes.");
     const marketplace = JSON.parse(readFileSync(join(checkout, ".claude-plugin/marketplace.json"), "utf8"));
     assert.equal(marketplace.owner.name, "PES Maintainers");
     assert.equal(marketplace.plugins[0].version, readFileSync(join(checkout, "VERSION"), "utf8").trim());
@@ -725,9 +735,16 @@ test("Distribution identity: manifests and notices name PES Maintainers and keep
   const marketplace = JSON.parse(readFileSync(join(ROOT, ".claude-plugin/marketplace.json"), "utf8"));
   assert.equal(marketplace.owner.name, "PES Maintainers");
   assert.equal(marketplace.plugins[0].version, readFileSync(join(ROOT, "VERSION"), "utf8").trim());
-  for (const plugin of marketplace.plugins) assert.equal(plugin.description.startsWith("PES is a derivative distribution"), true);
+  const canonical = JSON.parse(readFileSync(join(PLUGIN_ROOT, ".claude-plugin/plugin.json"), "utf8"));
+  for (const plugin of marketplace.plugins) assert.equal(plugin.description, canonical.description);
+  assert.equal(marketplace.description, canonical.description);
   const agents = JSON.parse(readFileSync(join(ROOT, ".agents/plugins/marketplace.json"), "utf8"));
   assert.equal(agents.name, "pes");
+  assert.equal(agents.interface.displayName, "Personal Engineering Skills (PES)");
+  assert.equal(
+    readFileSync(join(PLUGIN_ROOT, "skills/pes-help/SKILL.md"), "utf8").includes("\n# PES Help\n"),
+    true,
+  );
   assert.deepEqual(
     agents.plugins.map(({ name, source }) => [name, source.path]),
     [["pes", "./plugins/pes"]],
@@ -736,6 +753,7 @@ test("Distribution identity: manifests and notices name PES Maintainers and keep
     const data = JSON.parse(readFileSync(join(PLUGIN_ROOT, `.${host}-plugin/plugin.json`), "utf8"));
     assert.equal(data.author.name, "PES Maintainers", host);
     assert.equal(data.repository, "https://github.com/mithatakbulut/personal-engineering-skills", host);
+    assert.equal(data.homepage, "https://mithatakbulut.com/pes", host);
     if (host === "codex") assert.equal(data.interface.developerName, "PES Maintainers");
   }
   const notice = readFileSync(join(ROOT, "THIRD_PARTY_NOTICES.md"), "utf8");
@@ -753,6 +771,10 @@ test("Release validation rejects damaged licenses, attribution, and links", asyn
       "LICENSE-thermos",
       "THIRD_PARTY_NOTICES.md",
       "README.md",
+      "CONTRIBUTING.md",
+      "SECURITY.md",
+      "CHANGELOG.md",
+      "package.json",
       "VERSION",
       "upstream.lock.yaml",
       "config",
@@ -763,6 +785,7 @@ test("Release validation rejects damaged licenses, attribution, and links", asyn
       "vendor",
       "tools/sync-upstream.mjs",
       "tools/validate-pes.mjs",
+      "tools/install.mjs",
     ]) {
       cpSync(join(ROOT, path), join(tmp, path), { recursive: true });
     }
@@ -781,6 +804,7 @@ test("Release validation rejects damaged licenses, attribution, and links", asyn
     rmSync(join(tmp, "plugins/pes/assets/pes-icon.png"));
     rmSync(join(tmp, "plugins/pes/agents/pes-agent.md"));
     rmSync(join(tmp, "plugins/pes/hooks/session-start.ps1"));
+    writeFileSync(join(tmp, "docs", "personal-path.md"), "See /Users/example-user/project for details.\n");
     let error;
     try {
       validate();
@@ -797,6 +821,7 @@ test("Release validation rejects damaged licenses, attribution, and links", asyn
       "missing file ./assets/pes-icon.png",
       "missing file ./agents/pes-agent.md",
       "missing file hooks/session-start.ps1",
+      "docs/personal-path.md: personal absolute path /Users/example-user",
     ]) {
       assert.ok(error.stderr.includes(message), `${message}\n${error.stderr}`);
     }

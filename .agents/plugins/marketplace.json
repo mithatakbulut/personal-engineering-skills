@@ -1,7 +1,7 @@
 {
   "name": "pes",
   "interface": {
-    "displayName": "pes"
+    "displayName": "Personal Engineering Skills (PES)"
   },
   "plugins": [
     {
@@ -13,7 +13,9 @@
       "policy": {
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL",
-        "products": ["CODEX"]
+        "products": [
+          "CODEX"
+        ]
       },
       "category": "Developer Tools"
     }

@@ -4,12 +4,12 @@
     "name": "PES Maintainers",
     "url": "https://github.com/mithatakbulut"
   },
-  "description": "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.",
+  "description": "Structured engineering workflows for AI coding agents: plan, implement, independently review, verify, and deliver software changes.",
   "plugins": [
     {
       "name": "pes",
       "source": "./plugins/pes",
-      "description": "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.",
+      "description": "Structured engineering workflows for AI coding agents: plan, implement, independently review, verify, and deliver software changes.",
       "version": "0.1.0"
     }
   ]

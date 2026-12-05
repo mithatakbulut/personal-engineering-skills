@@ -44,6 +44,7 @@ const notices = [
   PLUGIN_REL + "/THIRD_PARTY_NOTICES.md",
   LICENSE_REFS + "/NOTICE.md",
 ];
+for (const rel of ["CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md", "package.json"]) requiredFile(rel);
 const lock = readFileSync(join(ROOT, "upstream.lock.yaml"), "utf8");
 const pinnedCommits = Array.from(lock.matchAll(/^\s+commit:\s*([0-9a-f]{40})$/gm), ([, sha]) => sha);
 const [, cursorCommit] = pinnedCommits;
@@ -229,19 +230,48 @@ for (const host of ["claude", "codex", "antigravity"]) {
   }
 }
 
-// Package boundary: a maintainer checkout's dependencies never ship.
-for (const entry of readdirSync(PLUGIN, { recursive: true, withFileTypes: true })) {
-  if (entry.isDirectory() && (entry.name === "node_modules" || entry.name === ".git")) {
-    const where = relative(PLUGIN, entry.parentPath ?? PLUGIN);
-    errors.push("Unexpected shipped directory: " + join(PLUGIN_REL, where, entry.name));
+const pkgText = requiredFile("package.json")?.toString("utf8");
+if (pkgText !== undefined) {
+  let pkg;
+  try {
+    pkg = JSON.parse(pkgText);
+  } catch {
+    errors.push("package.json: invalid JSON");
+  }
+  if (pkg) {
+    if (pkg.version !== VERSION) errors.push(`package.json: version ${pkg.version} != VERSION ${VERSION}`);
+    const bin = pkg.bin?.pes;
+    if (typeof bin !== "string" || !statSync(join(ROOT, bin), { throwIfNoEntry: false })?.isFile()) {
+      errors.push("package.json: bin.pes must name an existing executable file");
+    }
+    for (const required of ["VERSION", "plugins/pes/", "tools/install.mjs", "tools/install/", ".claude-plugin/", ".agents/"]) {
+      if (!Array.isArray(pkg.files) || !pkg.files.includes(required)) {
+        errors.push(`package.json: files must include ${required}`);
+      }
+    }
   }
 }
 
-// 6. Active documentation links (archived reports are historical and may refer
-// to paths from their own date; the active index must stay navigable).
-for (const name of readdirSync(join(ROOT, "docs"), { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".md")).map((entry) => entry.name)) {
-  const rel = `docs/${name}`;
-  const text = readFileSync(join(ROOT, rel), "utf8");
+function markdownFiles(dir) {
+  const out = [];
+  for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) out.push(...markdownFiles(rel));
+    else if (entry.isFile() && entry.name.endsWith(".md")) out.push(rel);
+  }
+  return out;
+}
+
+const currentDocs = new Set([
+  "CONTRIBUTING.md",
+  "SECURITY.md",
+  "CHANGELOG.md",
+  ...markdownFiles("docs"),
+  ...markdownFiles("config"),
+]);
+for (const rel of currentDocs) {
+  const text = requiredFile(rel)?.toString("utf8");
+  if (text === undefined) continue;
   for (const [, angle, bare] of text.matchAll(linkDestination)) {
     const target = angle ?? bare;
     if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(target)) continue;
@@ -250,8 +280,31 @@ for (const name of readdirSync(join(ROOT, "docs"), { withFileTypes: true }).filt
   }
 }
 
+const PERSONAL_PATH =
+  /(?:^|[\s"'`([{=])((?:\/Users\/[A-Za-z0-9._-]+|\/home\/[A-Za-z0-9._-]+|[A-Za-z]:\\Users\\[A-Za-z0-9._-]+))/;
+const privacyFiles = new Set([
+  "README.md",
+  ...notices,
+  PLUGIN_REL + "/README.md",
+  ...markdownFiles(PLUGIN_REL),
+  ...currentDocs,
+]);
+for (const rel of privacyFiles) {
+  const text = requiredFile(rel)?.toString("utf8");
+  const found = text?.match(PERSONAL_PATH);
+  if (found) errors.push(`${rel}: personal absolute path ${found[1]}`);
+}
+
+// Package boundary: a maintainer checkout's dependencies never ship.
+for (const entry of readdirSync(PLUGIN, { recursive: true, withFileTypes: true })) {
+  if (entry.isDirectory() && (entry.name === "node_modules" || entry.name === ".git")) {
+    const where = relative(PLUGIN, entry.parentPath ?? PLUGIN);
+    errors.push("Unexpected shipped directory: " + join(PLUGIN_REL, where, entry.name));
+  }
+}
+
 if (errors.length) {
   console.error("PES validation FAILED:\n" + errors.map((e) => `  - ${e}`).join("\n"));
   process.exit(1);
 }
-console.log(`PES validation PASSED: ${skills.length} skills, version ${VERSION}, zero stale identifiers or broken links.`);
+console.log(`PES validation PASSED: ${skills.length} skills, version ${VERSION}, zero stale identifiers, broken links, or personal paths.`);

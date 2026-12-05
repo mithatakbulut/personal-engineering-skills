@@ -59,7 +59,7 @@ const HARNESSES = {
 const SHEET_HARNESSES = new Set(["claude", "codex"]);
 
 const USAGE =
-  "usage: pes <install|update|doctor> [--source <owner/repo|git URL|dir>] " +
+  "usage: pes <install|update|doctor|uninstall> [--source <owner/repo|git URL|dir>] " +
   "[--claude-home <dir>]... [--codex-home <dir>]... [--kiro-home <dir>]... [--catalog <file>] [--json]";
 
 // What to converge on comes from the plugin this run installs: the local

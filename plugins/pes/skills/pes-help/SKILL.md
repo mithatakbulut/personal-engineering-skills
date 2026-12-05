@@ -4,7 +4,7 @@ description: Guides users through pes setup, /pes-mode, and picking the skill, p
 disable-model-invocation: true
 ---
 
-# Poteto help
+# PES Help
 
 Answer the user's question about pes, hand them a prompt they can send, and link the file the answer came from. For a help question, don't start the work. The user asked how, and a pes run spends real tokens, so let them send the prompt.
 
@@ -39,7 +39,7 @@ When the model sheet is missing and it matters, ask whether the user wants to pi
 2. Run [`/pes-setup`](../pes-setup/SKILL.md). It asks for a reasoning budget, maps a T3 provider and model to each role, and writes the model sheet. The sheet applies to new chats. Then it offers once each to generate a verification skill and a formal verification skill for the project, unless the project already has one.
 3. Start a real task with `/pes-mode`, a goal, and a check that can pass or fail.
 
-Installing changes nothing until the user invokes a skill. Only `/pes-setup` loads from the user's words. The [README](https://github.com/mithatakbulut/personal-engineering-skills/blob/main/README.md) and [guide page 1](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/01-setup.md) have the details. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
+With the session hook active, PES routes qualifying engineering tasks automatically; users can also invoke skills explicitly. The [README](https://github.com/mithatakbulut/personal-engineering-skills/blob/main/README.md) and [guide page 1](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/01-setup.md) have the details. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
 
 If cost is the worry, say where the tokens go and how to spend fewer. pes spends extra tokens on subagents and review panels. Rerun `/pes-setup` and pick a smaller budget or cheaper models. A role set to `auto` or `inherit-parent` runs on the chat's model, which saves tokens when the chat runs on a cheaper model. A shorter panel list runs fewer subagents, one for each entry. Save `/pes-mode` for work that needs rigor.
 
@@ -55,7 +55,7 @@ Whether `/pes-mode` stays on depends on how the user starts it:
 
 - Invoking `/pes-mode` attaches the skill to one message. It fades as the chat moves on, so start each new task with it.
 - Where the harness runs pes's session-start hook, each new chat is told when to enter `/pes-mode` on its own.
-- Skill names differ by harness: `/pes:pes-mode` on Claude Code, `$pes:pes-mode` on Codex, and `/pes-mode` on Kiro. This file writes every skill as `/<name>`.
+- Skill names differ by harness: `/pes:pes-mode` on Claude Code, `$pes:pes-mode` on Codex, and `/pes-mode` on Antigravity and Kiro. This file writes every skill as `/<name>`.
 
 Mid-chat, "new task" makes the mode match a fresh playbook. `/pes-mode` already uses `pes-agent` for the subagents its playbook steps spawn. To get the same style from a subagent of your own, open its `delegate_task` brief the way pes-mode's Subagents section briefs a `pes-agent`.
 
@@ -78,7 +78,7 @@ The default answer is `/pes-mode`, which runs most of the others when its steps 
 | Know what a small diff could break outside itself | [`/blast-radius`](../blast-radius/SKILL.md) |
 | Settle types and module shape before code that crosses a function boundary | [`/architect`](../architect/SKILL.md) |
 | Get several attempts at one brief, merged into the best one | [`/arena`](../arena/SKILL.md) |
-| Run parallel checks over slices, or race workers, as parallel subagents | [`/swarm`](../swarm/SKILL.md) |
+| Run checks across slices or compare workers; delegation is serial by default | [`/swarm`](../swarm/SKILL.md) |
 | Have different models review a diff and try to break it | [`/interrogate`](../interrogate/SKILL.md) |
 | Fix a bug test-first when a cheap local test exists | [`/tdd`](../tdd/SKILL.md) |
 | Apply TypeScript rules to `.ts` or `.tsx` work | [`/typescript-best-practices`](../typescript-best-practices/SKILL.md) |

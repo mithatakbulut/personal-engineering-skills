@@ -2,12 +2,12 @@
   "name": "pes",
   "displayName": "Personal Engineering Skills (PES)",
   "version": "0.1.0",
-  "description": "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.",
+  "description": "Structured engineering workflows for AI coding agents: plan, implement, independently review, verify, and deliver software changes.",
   "author": {
     "name": "PES Maintainers",
     "url": "https://github.com/mithatakbulut"
   },
-  "homepage": "https://github.com/mithatakbulut/personal-engineering-skills",
+  "homepage": "https://mithatakbulut.com/pes",
   "repository": "https://github.com/mithatakbulut/personal-engineering-skills",
   "logo": "assets/pes-icon.png"
 }

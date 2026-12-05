@@ -9,7 +9,7 @@ The merge gate is the **`CI required`** check. Require that check in branch prot
 | Job | Runner | When it runs | What it proves |
 | --- | --- | --- | --- |
 | `Change detection` | Ubuntu | Every event | Deterministic suite selection. Fails closed on malformed diffs or unclassified paths. |
-| `Core verification` | Ubuntu, Node 20 and 22 | Every non-draft PR; every `main` push, dispatch, and merge queue | Distribution validation, licences and attribution, hardening, backup, installers, hooks, save-sheet, PR visual evidence, and the CI selection/gate tests. Node 22 is added for code changes. |
+| `Core verification` | Ubuntu, Node 20 and 22 | Every non-draft PR; every `main` push, dispatch, and merge queue | Distribution validation, licences and attribution, hardening, backup, installers, hooks, save-sheet, live progress, PR visual evidence, and the CI selection/gate tests. Node 22 is added for code changes. |
 | `Upstream regeneration` | Ubuntu | Managed distribution, pins, fixtures, or upstream tooling change; full CI | Fetches the pinned upstream commits, regenerates twice, validates the output, and diffs it against the committed tree. |
 | `Statechart suite` | Ubuntu, Node 22 | Statechart changes; full CI | The statechart maintainer suite, including its subprocess and CLI integration tests. |
 | `watch-pr Bun suite` | Ubuntu, Bun 1.4.5 | watch-PR scripts, package, or lock changes; full CI | The Bun policy and CLI suite. |
@@ -48,7 +48,7 @@ The selector lives in `tools/ci/changes.mjs`. It maps repository paths, not assu
 | `tools/backup.mjs` | macOS |
 | `.claude-plugin/marketplace.json`, `plugins/pes/.*-plugin/plugin.json` | Upstream, Windows |
 | `tools/fixtures/**`, `vendor/**`, `.agents/plugins/marketplace.json` | Upstream |
-| `.github/**`, `tools/ci/**`, `tools/validate-pes.mjs`, `tools/test-hardening.mjs`, `tools/sync-upstream.mjs`, `tools/verify-upstream.mjs`, `upstream.lock.yaml`, `VERSION` | Full matrix |
+| `.github/**`, `tools/ci/**`, `tools/validate-pes.mjs`, `tools/test-hardening.mjs`, `tools/sync-upstream.mjs`, `tools/verify-upstream.mjs`, `upstream.lock.yaml`, `VERSION`, `package.json` | Full matrix |
 | Anything else | Full matrix |
 
 Renames and deletions count both the old and new paths, so deleting or moving a test still selects the suite it used to exercise.
@@ -88,6 +88,7 @@ node --test tools/ci/changes.test.mjs tools/ci/gate.test.mjs
 node tools/validate-pes.mjs
 node --test tools/test-hardening.mjs
 node --test plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs
+node --test plugins/pes/skills/pes-mode/scripts/live-progress/progress.test.mjs
 node --test plugins/pes/skills/pr-visual-evidence/scripts/evidence.test.mjs
 
 node tools/verify-upstream.mjs
@@ -117,10 +118,12 @@ node tools/ci/changes.mjs --event pull_request --files docs/ci.md,plugins/pes/sk
 
 ## Branch protection
 
-The repository is currently a private repository on a plan without branch protection or rulesets, so the required check cannot be configured here yet (the API returns `403 Upgrade to GitHub Pro`). When protection is available:
+The `CI required` gate is implemented and tested. While the repository is private on a plan without rulesets, the required check cannot be configured (the API returns `403 Upgrade to GitHub Pro`). After the repository becomes public, or on a plan with rulesets:
 
-1. Require the status check **`CI required`**.
+1. Require the status check **`CI required`** on `main`.
 2. Do not require the individual jobs; they are evidence for the aggregate and may be intentionally skipped.
-3. Keep the workflow enabled for `pull_request`, `push` to `main`, `merge_group`, and `workflow_dispatch`.
+3. Require a pull request before merging, and disallow force pushes to `main`.
+4. Keep the workflow enabled for `pull_request`, `push` to `main`, `merge_group`, and `workflow_dispatch`.
+5. Set the default `GITHUB_TOKEN` permission to read-only and keep secrets out of fork workflows.
 
-See [ci-cost-report.md](ci-cost-report.md) for the measured baseline and the projected cost of each execution path.
+The owner checklist is in [maintainers/releasing.md](maintainers/releasing.md). No suite in this document relies on repository secrets, so fork pull requests run the same checks with the same permissions.

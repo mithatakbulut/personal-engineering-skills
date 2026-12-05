@@ -14,8 +14,25 @@ const VERSION = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
 const LOCK_TEXT = readFileSync(join(ROOT, "upstream.lock.yaml"), "utf8");
 const PES_REPO = "mithatakbulut/personal-engineering-skills";
 const PES_URL = `https://github.com/${PES_REPO}`;
+const PES_HOMEPAGE = "https://mithatakbulut.com/pes";
 const PES_AUTHOR = { name: "PES Maintainers", url: "https://github.com/mithatakbulut" };
-const PES_DESCRIPTION = "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.";
+const PES_DESCRIPTION = "Structured engineering workflows for AI coding agents: plan, implement, independently review, verify, and deliver software changes.";
+const PES_SHORT_DESCRIPTION = "Plan, implement, independently review, verify, and deliver software changes.";
+const PES_KEYWORDS = [
+  "ai-coding-agents",
+  "t3-code",
+  "pes-mode",
+  "workflow",
+  "code-review",
+  "verification",
+  "subagents",
+  "skills",
+  "claude-code",
+  "codex",
+  "antigravity",
+  "kiro",
+  "opencode",
+];
 const LICENSES = ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos"];
 
 // Files PES owns outright or intentionally forks. A sync preserves them byte
@@ -100,6 +117,9 @@ export function transformText(text, relPath, version = VERSION) {
     ).replace(
       /npx -y github:chhoumann\/t3-pstack(?= install)/g,
       "npx -y github:" + PES_REPO,
+    ).replace(
+      /^# Poteto help$/m,
+      "# PES Help",
     );
   } else if (relPath === "tools/install.mjs" || relPath === "tools/install/common.mjs") {
     // These files name the distribution's own repository, never the upstream source.
@@ -130,6 +150,20 @@ export function transformText(text, relPath, version = VERSION) {
   if (relPath === "skills/pes-help/SKILL.md") {
     // After the rename, so the sentence keeps the upstream project names.
     out = out.replace("pes is pes rewritten for T3 Code,", "PES builds on pstack and t3-pstack for T3 Code,");
+    out = out.replace(
+      "`/pes:pes-mode` on Claude Code, `$pes:pes-mode` on Codex, and `/pes-mode` on Kiro.",
+      "`/pes:pes-mode` on Claude Code, `$pes:pes-mode` on Codex, and `/pes-mode` on Antigravity and Kiro.",
+    );
+    out = out.replace(
+      "Installing changes nothing until the user invokes a skill. Only `/pes-setup` loads from the user's words.",
+      "With the session hook active, PES routes qualifying engineering tasks automatically; users can also invoke skills explicitly.",
+    ).replace(
+      "Run parallel checks over slices, or race workers, as parallel subagents",
+      "Run checks across slices or compare workers; delegation is serial by default",
+    );
+  }
+  if (relPath === "agents/pes-agent.md") {
+    out = out.replace("# Poteto subagent", "# PES subagent");
   }
 
   // Installer local-checkout default + uninstall subcommand (PES-authored)
@@ -146,7 +180,7 @@ export function transformText(text, relPath, version = VERSION) {
       'const origin = npxOrigin(packageRoot) ?? HOME_REPO;',
       'const origin = npxOrigin(packageRoot) ?? (existsSync(join(packageRoot, "plugins", "pes")) ? packageRoot : HOME_REPO);',
     );
-    out = out.replace(
+    out = out.replaceAll(
       '<install|update|doctor>',
       '<install|update|doctor|uninstall>',
     );
@@ -180,20 +214,34 @@ export function transformText(text, relPath, version = VERSION) {
     plugin.version = version;
     return JSON.stringify(manifest, null, 2) + "\n";
   }
+  if (relPath === ".agents/plugins/marketplace.json") {
+    const manifest = JSON.parse(out);
+    manifest.interface = { ...manifest.interface, displayName: "Personal Engineering Skills (PES)" };
+    for (const plugin of manifest.plugins ?? []) {
+      if (plugin.name === "pes") plugin.category = "Developer Tools";
+    }
+    return JSON.stringify(manifest, null, 2) + "\n";
+  }
   if (/^\.(?:claude|codex|antigravity)-plugin\/plugin\.json$/.test(relPath)) {
     const manifest = JSON.parse(out);
     manifest.version = version;
     manifest.description = PES_DESCRIPTION;
     manifest.author = PES_AUTHOR;
-    manifest.homepage = PES_URL;
+    manifest.homepage = PES_HOMEPAGE;
     manifest.repository = PES_URL;
+    if (manifest.keywords) manifest.keywords = PES_KEYWORDS;
     if (manifest.displayName) manifest.displayName = "Personal Engineering Skills (PES)";
     if (relPath === ".codex-plugin/plugin.json") {
       Object.assign(manifest.interface, {
         displayName: "Personal Engineering Skills (PES)",
-        developerName: PES_AUTHOR.name,
+        shortDescription: PES_SHORT_DESCRIPTION,
         longDescription: PES_DESCRIPTION,
-        websiteURL: PES_URL,
+        developerName: PES_AUTHOR.name,
+        websiteURL: PES_HOMEPAGE,
+        defaultPrompt: [
+          "Plan and implement this in pes-mode.",
+          "Interrogate this diff with multiple models.",
+        ],
         composerIcon: "./assets/pes-icon.png",
         logo: "./assets/pes-icon.png",
       });
@@ -800,6 +848,10 @@ function main() {
 // upstream input would otherwise silently drop a PES policy or installer fix,
 // so a sync fails instead of writing a tree that is quietly missing one.
 const REQUIRED_OVERLAYS = [
+  ["plugins/pes/skills/pes-help/SKILL.md", "delegation is serial by default"],
+  ["plugins/pes/skills/pes-help/SKILL.md", "PES routes qualifying engineering tasks automatically"],
+  ["plugins/pes/agents/pes-agent.md", "# PES subagent"],
+  ["tools/install.mjs", "usage: pes <install|update|doctor|uninstall>"],
   ["plugins/pes/hooks/session-start-context.md", "Automatically activate `pes:pes-mode`"],
   ["plugins/pes/hooks/session-start-context.md", "matching playbook and leaf skills on demand"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "## Live progress"],
