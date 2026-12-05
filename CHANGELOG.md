@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, minor versions may change behavior.
+
+## [0.1.0] - Unreleased
+
+Initial public release.
+
+### Added
+
+- `pes-mode`, a task router that selects one of 22 playbooks and loads supporting skills on demand. Simple requests stay lightweight and explicit invocations take precedence.
+- 72 bundled skills: 48 task skills for planning, implementation, debugging, review, verification, PR work, browser actions, and coordination, plus 24 engineering principles.
+- Role-based model routing through a machine-local sheet at `~/.config/pes/models.md`, with provider-specific reasoning options, no silent fallback, and `inherit-parent` support.
+- Opt-in adaptive model routing: off by default, one bounded escalation per task or PR to one validated target, with no effect on effort, fallback, review, or merge policy.
+- Independent review through `interrogate` and the thermo-nuclear reviewers, with findings proven by a run.
+- Evidence-based verification and `pr-visual-evidence`, which publishes real before/after screenshots, recordings, terminal or API output, and benchmark results through GitHub's attachment store without committing media.
+- `supervised-browser`, which prepares consequential live-service browser actions and requires explicit approval before the write.
+- Live progress reporting from the authoritative plan, through the native task list or an uncommitted `.audit/` checklist.
+- An installer for Claude Code, Codex, Antigravity, and Kiro, with `install`, `update`, `doctor`, and `uninstall`, per-home discovery, convergent repair, atomic writes, and home locks.
+- Backup and restore for PES-managed paths, with credential sanitization and explicit `EXACT_RESTORED`, `PARTIAL_PRESERVED`, `FAILED`, and `DRY_RUN` results.
+- A `package.json` and executable entry point so `npx -y github:mithatakbulut/personal-engineering-skills install` resolves the installer.
+- Deterministic regeneration from pinned upstream commits, with preserved PES-owned files, required overlay text, and a network drift check.
+- A change-aware CI pipeline with a single `CI required` merge gate, pinned actions, read-only permissions, and platform suites for macOS and Windows.
+- Contributor and security documentation, issue templates, and a skill and playbook catalog.
+
+### Security
+
+- No server and no telemetry.
+- The installer does not read provider credentials and writes only PES-owned paths.
+- Backups replace credential-shaped keys and values with markers.
+- CI uses read-only repository permissions, does not persist credentials, and exposes no repository secrets to fork pull requests.
+
+### Known limitations
+
+- Serial execution, read-only review, approval gates, no-fallback routing, and no-merge delivery are instruction-based policies, not a deterministic sandbox.
+- Automatic activation is limited to Claude Code, Codex, Antigravity, and Kiro inside T3 Code sessions. OpenCode requires explicit skill paths.
+- `executedModel` is reported on Codex and is unknown on Antigravity and OpenCode. Accepted reasoning options are echoed by T3, not independently attested.
+- Live provider behavior has not been re-verified for this release; structural, installer, and regeneration checks are the recorded evidence.
+- Branch protection, secret scanning, push protection, and private vulnerability reporting require owner action after the repository becomes public.
+- The Codex marketplace pin expects a `v0.1.0` tag. Create the tag before announcing the release.

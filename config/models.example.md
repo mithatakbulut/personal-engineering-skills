@@ -1,4 +1,8 @@
-# PES model configuration (T3). One line per role. Delete a line to fall back to the skill default.
+# PES model configuration (T3). This is an example, not active configuration.
+# Copy it to ~/.config/pes/models.md, or let /pes-setup write that file.
+# Replace every target below with a provider instance and model that your T3
+# catalog exposes. These placeholders illustrate the format; configure the providers and models available to you.
+# One line per role. Delete a line to fall back to the skill default.
 # `inherit-parent` or `auto` as a value: the role runs on the parent chat's model (`delegate_task` omits `target`). Alias entries in a panel list still count toward its fan-out.
 # defaults: 3
 # budget: medium (high)
@@ -6,14 +10,14 @@
 # adaptive effort and from automatic model fallback. Uncomment both lines to
 # authorize at most one escalation per task or PR to this exact target.
 # adaptive routing: off
-# escalation target: codex/gpt-6.2-sol reasoningEffort=high
-feature, refactoring: codex/gpt-6.2-sol reasoningEffort=high
-bug-fix: codex/gpt-6.2-sol reasoningEffort=high
-perf-issue: codex/gpt-6.2-sol reasoningEffort=high
-hillclimb: codex/gpt-6.2-sol reasoningEffort=high
-judgment and prose: antigravity/gemini-4-hydrogen thought_level=medium
-arena runners: codex/gpt-6.2-sol reasoningEffort=high, antigravity/gemini-4-neon thought_level=xhigh, opencode/opencode-go/deepseek-v4-pro variant=high
-arena cross-judge pool: codex/gpt-6.2-sol reasoningEffort=high, antigravity/gemini-4-neon thought_level=xhigh
-swarm workers: opencode/opencode-go/deepseek-v4.1-flash variant=high
-interrogate reviewers: codex/gpt-6.2-sol reasoningEffort=high, antigravity/gemini-4-neon thought_level=xhigh, opencode/opencode-go/deepseek-v4-pro variant=high
+# escalation target: <providerInstanceId>/<modelId> <optionId>=<value>
+feature, refactoring: <providerInstanceId>/<modelId> <optionId>=<value>
+bug-fix: <providerInstanceId>/<modelId> <optionId>=<value>
+perf-issue: <providerInstanceId>/<modelId> <optionId>=<value>
+hillclimb: <providerInstanceId>/<modelId> <optionId>=<value>
+judgment and prose: inherit-parent
+arena runners: <target>, <target>, <target>
+arena cross-judge pool: <target>, <target>
+swarm workers: <providerInstanceId>/<modelId> <optionId>=<value>
+interrogate reviewers: <target>, <target>, <target>
 session hook: on

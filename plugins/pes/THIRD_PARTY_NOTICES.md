@@ -18,4 +18,4 @@ Personal Engineering Skills (PES) incorporates the MIT-licensed work listed belo
 
 ## PES distribution changes
 
-PES Maintainers maintain the distribution. PES changes include the namespace and model sheet, the serial execution and PR delivery policies, the selection and packaging of tstack skills, upstream sync and validation, and installer uninstall and rollback hardening.
+PES Maintainers maintain the distribution. PES changes include the namespace and model sheet, the serial execution and PR delivery policies, the selection and packaging of tstack skills, upstream sync and validation, and installer uninstall and rollback hardening. PES-specific contributions are copyright (c) 2026 PES Maintainers and are distributed under the MIT license in [LICENSE](LICENSE).

@@ -1,36 +1,35 @@
 {
   "name": "pes",
   "version": "0.1.0",
-  "description": "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.",
+  "description": "Structured engineering workflows for AI coding agents: plan, implement, independently review, verify, and deliver software changes.",
   "author": {
     "name": "PES Maintainers",
     "url": "https://github.com/mithatakbulut"
   },
-  "homepage": "https://github.com/mithatakbulut/personal-engineering-skills",
+  "homepage": "https://mithatakbulut.com/pes",
   "repository": "https://github.com/mithatakbulut/personal-engineering-skills",
   "license": "MIT",
   "keywords": [
+    "ai-coding-agents",
     "t3-code",
-    "pes",
     "pes-mode",
     "workflow",
-    "principles",
-    "agent-style",
+    "code-review",
+    "verification",
     "subagents",
-    "unslop",
+    "skills",
     "claude-code",
     "codex",
-    "skills",
-    "tdd",
-    "code-review",
-    "parallel-agents"
+    "antigravity",
+    "kiro",
+    "opencode"
   ],
   "skills": "./skills/",
   "hooks": "./hooks/codex-hooks.json",
   "interface": {
     "displayName": "Personal Engineering Skills (PES)",
-    "shortDescription": "Rigorous, parallelizable agent workflows: go deep first, write less, verify everything",
-    "longDescription": "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.",
+    "shortDescription": "Plan, implement, independently review, verify, and deliver software changes.",
+    "longDescription": "Structured engineering workflows for AI coding agents: plan, implement, independently review, verify, and deliver software changes.",
     "developerName": "PES Maintainers",
     "category": "Developer Tools",
     "capabilities": [
@@ -39,10 +38,10 @@
       "Write"
     ],
     "defaultPrompt": [
-      "Work on this in pes-mode.",
+      "Plan and implement this in pes-mode.",
       "Interrogate this diff with multiple models."
     ],
-    "websiteURL": "https://github.com/mithatakbulut/personal-engineering-skills",
+    "websiteURL": "https://mithatakbulut.com/pes",
     "brandColor": "#7C3AED",
     "composerIcon": "./assets/pes-icon.png",
     "logo": "./assets/pes-icon.png"

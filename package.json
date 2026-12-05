@@ -1,0 +1,58 @@
+{
+  "name": "pes",
+  "version": "0.1.0",
+  "description": "Structured engineering workflows for AI coding agents: plan, implement, independently review, verify, and deliver software changes.",
+  "license": "MIT",
+  "author": {
+    "name": "PES Maintainers",
+    "url": "https://github.com/mithatakbulut"
+  },
+  "homepage": "https://mithatakbulut.com/pes",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mithatakbulut/personal-engineering-skills.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mithatakbulut/personal-engineering-skills/issues"
+  },
+  "type": "module",
+  "bin": {
+    "pes": "./tools/install.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "ai-coding-agents",
+    "t3-code",
+    "pes-mode",
+    "workflow",
+    "code-review",
+    "verification",
+    "subagents",
+    "skills",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "kiro",
+    "opencode"
+  ],
+  "files": [
+    "VERSION",
+    "README.md",
+    "LICENSE",
+    "LICENSE-cursor-team-kit",
+    "LICENSE-thermos",
+    "THIRD_PARTY_NOTICES.md",
+    "config/",
+    ".claude-plugin/",
+    ".agents/",
+    "plugins/pes/",
+    "tools/install.mjs",
+    "tools/install/",
+    "tools/plugin.mjs",
+    "tools/frozen-hooks.json",
+    "tools/backup.mjs",
+    "vendor/tstack/LICENSE"
+  ]
+}
