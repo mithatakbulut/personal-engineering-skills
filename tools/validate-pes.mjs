@@ -180,6 +180,7 @@ for (const playbook of [
 requiredFile(PLUGIN_REL + "/skills/pr-visual-evidence/scripts/evidence.mjs");
 requiredFile(PLUGIN_REL + "/skills/pr-visual-evidence/scripts/evidence.test.mjs");
 requiredFile(PLUGIN_REL + "/skills/supervised-browser/SKILL.md");
+requiredFile(PLUGIN_REL + "/skills/principle-validate-before-building/SKILL.md");
 
 const skills = readdirSync(skillsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
 

@@ -17,6 +17,7 @@ PES gives the agent a task-specific process, a reviewer that did not write the c
 - **Visual evidence for UI changes.** Real before/after screenshots or recordings go to the pull request without committing media.
 - **Live progress.** Long runs publish a compact status block from the authoritative plan.
 - **Controlled autonomy.** Work proceeds without constant approval, with pauses for deploys, destructive actions, and merges.
+- **Validation before building when direction is uncertain.** Material product or UX uncertainty gets a throwaway prototype and an explicit approval gate. Clear and routine work proceeds without one.
 - **Your merge decision.** PES stops at `PR_READY` by default. It does not merge, enable auto-merge, or push to the default branch.
 - **Optional adaptive routing.** Off by default. When enabled, one bounded escalation per task or PR to a target you configured.
 - **Supervised browser actions.** PES prepares a live-service action and asks before the consequential write.

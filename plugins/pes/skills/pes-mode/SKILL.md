@@ -18,6 +18,7 @@ The remaining triggers live only here:
 - First message → restate the user's goal and the smallest change that meets it, then proceed. Open each subagent brief, PR `## Why`, and final report with the goal.
 - Starting any agent with `delegate_task` → the first line of its kickoff is `Read <path>/worker.md before anything else. If that file is missing here, read skills/pes-mode/worker.md in this host's pes plugin under ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/, ${CODEX_HOME:-~/.codex}/plugins/, ${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/*/config/plugins/, or ${KIRO_HOME:-~/.kiro}/pes/.`, with `<path>` the absolute path of this skill's folder. The operator's rules live in skills that only load from a slash command, so they reach another agent no other way. Keep the rest of the kickoff to the goal and the task, plus this file's absolute path for a `pes-agent`.
 - A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
+- Material product, UX, or user-flow uncertainty before implementation → **Validate Before Building** (`../principle-validate-before-building/SKILL.md`): prototype per `playbooks/prototype.md`, present it, and wait for explicit approval before production code. Skip clear requirements and routine bug fixes, refactors, infrastructure changes, and backend optimizations.
 - Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
 - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
 - Before commit → `/deslop`. Before review → **no-comments**.
@@ -43,6 +44,7 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 - **Minimize Reader Load.** Reviewing or shaping code that's hard to trace. Count layers and hidden state, collapse one-caller wrappers, shrink mutable scope.
 - **Outcome-Oriented Execution.** Planned rewrites and migrations with explicit phase boundaries. Converge on the target architecture, don't preserve throwaway compatibility states.
 - **Experience First.** Product, UX, or feature-scope tradeoffs. Choose user delight over implementation convenience.
+- **Validate Before Building.** Before implementation with material product, UX, or user-flow uncertainty. Build a disposable prototype in the project's design language, present it, and get explicit approval before production code.
 - **Exhaust the Design Space.** A novel interaction or architectural decision with no precedent. Build 2-3 competing prototypes and compare before committing.
 - **Build the Lever.** Any non-trivial work. Build the tool that does or proves it (codemod, script, generator), not by hand. The tool is the artifact a reviewer reruns.
 
