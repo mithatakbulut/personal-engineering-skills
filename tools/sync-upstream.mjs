@@ -44,6 +44,7 @@ export const PRESERVED_FILES = [
   "plugins/pes/README.md",
   "plugins/pes/assets/pes-icon.png",
   "plugins/pes/skills/fix-merge-conflicts/SKILL.md",
+  "plugins/pes/skills/principle-validate-before-building/SKILL.md",
   "plugins/pes/skills/pes-mode/playbooks/autopilot-stack.md",
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.mjs",
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.test.mjs",
@@ -263,6 +264,14 @@ function applyPesOverlays(out, relPath) {
 
   if (relPath === "skills/pes-mode/SKILL.md") {
     out = out.replace(
+      "- A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.",
+      "- A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.\n- Material product, UX, or user-flow uncertainty before implementation → **Validate Before Building** (`../principle-validate-before-building/SKILL.md`): prototype per `playbooks/prototype.md`, present it, and wait for explicit approval before production code. Skip clear requirements and routine bug fixes, refactors, infrastructure changes, and backend optimizations.",
+    );
+    out = out.replace(
+      "- **Experience First.** Product, UX, or feature-scope tradeoffs. Choose user delight over implementation convenience.\n",
+      "- **Experience First.** Product, UX, or feature-scope tradeoffs. Choose user delight over implementation convenience.\n- **Validate Before Building.** Before implementation with material product, UX, or user-flow uncertainty. Build a disposable prototype in the project's design language, present it, and get explicit approval before production code.\n",
+    );
+    out = out.replace(
       '`mode: "async"`, full tool access (a read-only child gets "inspect only, change no file" in its brief), file pointers not inlined context, and an explicit `target` per role.',
       '`mode: "async"`, full tool access; a reviewer or investigator brief says "inspect only, change no file", but that is a behavioral instruction, not a native sandbox, so give untrusted or concurrent inspection its own disposable worktree and check its claims against the diff and tests rather than trusting them as a permission boundary; file pointers not inlined context, and an explicit `target` per role.',
     );
@@ -384,10 +393,19 @@ function applyPesOverlays(out, relPath) {
       "- On T3 your kickoff is a `delegate_task` brief, and you are a leaf. Do the work yourself, and start no agent unless your kickoff names one.",
       "- On T3 your kickoff is a `delegate_task` brief, and you are a leaf. Do the work yourself, do not recursively activate `pes-mode` orchestration or run playbooks that spawn subagents, and start no agent (`delegate_task`, `invoke_subagent`, `swarm`, `arena`, `interrogate`) unless your kickoff explicitly names one. A live-service browser action that creates, changes, deletes, or grants access is not yours to approve: prepare it, report the service, account, resource, exact action, and consequences to your coordinator, and stop. Never request approval yourself and never perform it.",
     );
+  } else if (relPath === "skills/principle-experience-first/SKILL.md") {
+    out = out.replace(
+      "- Prototype before committing (design decisions are cheaper in throwaway HTML than production code)",
+      "- Prototype before committing when product, UX, or user-flow direction is materially uncertain, per `../principle-validate-before-building/SKILL.md` (design decisions are cheaper in throwaway HTML than production code)",
+    );
   } else if (relPath === "skills/principle-never-block-on-the-human/SKILL.md") {
     out = out.replace(
       "- Irreversible actions (force-push, delete production data, send external messages) still require confirmation.",
       "- Irreversible actions (force-push, delete production data, send external messages) still require confirmation.\n- A live external service action that creates, changes, deletes, or grants access is an external write even when the service could undo it. Request approval per `../supervised-browser/SKILL.md`.",
+    );
+    out = out.replace(
+      "- Product direction comes from the human. Execution should not block.",
+      "- Product direction comes from the human. Execution should not block. Material product, UX, or user-flow uncertainty is a product-direction gate: apply `../principle-validate-before-building/SKILL.md` and wait for explicit approval before implementation.",
     );
   } else if (relPath === "agents/pes-agent.md") {
     out = out.replace(
@@ -447,7 +465,18 @@ function applyPesOverlays(out, relPath) {
         "1. Trace the affected subsystem. Before the first edit, capture the baseline for any existing user-visible behavior you are about to change, following the **PR visual evidence** skill (`../pr-visual-evidence/SKILL.md`): record the base SHA, drive the same flow on that base, and keep the before artifact untouched.",
       );
     }
+    if (!out.includes("Validate before building.")) {
+      out = out.replace(
+        "**You own the design. Plan, review, verify.** Delegate implementation. Stay in the lead.",
+        "**You own the design. Plan, review, verify.** Delegate implementation. Stay in the lead.\n\n> **Validate before building.** After step 1, if the task carries material product, UX, or user-flow uncertainty, run **Validate Before Building** (`../../principle-validate-before-building/SKILL.md`) before step 2: build a throwaway prototype with mock data, present it, and wait for explicit approval. Do not dispatch implementation or edit production source until approved.",
+      );
+    }
     out = out.replace("7. If the design is contested, `interrogate` before shipping.", "7. If the design is contested, `interrogate` before opening a PR.");
+  } else if (relPath === "skills/pes-mode/playbooks/prototype.md") {
+    out = out.replace(
+      "6. Present alternatives, tradeoffs, and a recommendation. The output is the decision plus the throwaway artifact, not shippable code. Hand the chosen direction to **Feature** (or `architect` for the shape) for the real build.",
+      "6. Present alternatives, tradeoffs, and a recommendation. The output is the decision plus the throwaway artifact, not shippable code. When the decision is product, UX, or user-flow direction, apply **Validate Before Building** (`../../principle-validate-before-building/SKILL.md`) and wait for explicit approval before handing the chosen direction to **Feature** (or `architect` for the shape).",
+    );
   } else if (relPath === "skills/pes-mode/playbooks/bug-fix.md") {
     if (!out.includes("Preserve that reproduced state as the before artifact")) {
       out = out.replace(
@@ -856,6 +885,13 @@ const REQUIRED_OVERLAYS = [
   ["plugins/pes/hooks/session-start-context.md", "matching playbook and leaf skills on demand"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "## Live progress"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "No automatic model fallback by default"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "Material product, UX, or user-flow uncertainty before implementation"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "**Validate Before Building.**"],
+  ["plugins/pes/skills/pes-mode/playbooks/feature.md", "Validate before building."],
+  ["plugins/pes/skills/pes-mode/playbooks/feature.md", "Do not dispatch implementation or edit production source until approved"],
+  ["plugins/pes/skills/pes-mode/playbooks/prototype.md", "wait for explicit approval before handing the chosen direction"],
+  ["plugins/pes/skills/principle-experience-first/SKILL.md", "principle-validate-before-building"],
+  ["plugins/pes/skills/principle-never-block-on-the-human/SKILL.md", "product-direction gate"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "mid-turn or to confirm terminal status and no pending child runs"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "behavioral instruction, not a native sandbox"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "**Supervised browser writes.**"],

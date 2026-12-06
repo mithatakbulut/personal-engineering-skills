@@ -1,6 +1,6 @@
 # Skills and playbooks
 
-PES bundles **72 skills**: 48 task skills and 24 engineering principles. `pes-mode` selects among **22 playbooks** and loads supporting skills only when a step needs them. Twenty playbooks are selectable by default; `Shipping` and `Autopilot-full` require explicit, per-PR merge authorization.
+PES bundles **73 skills**: 48 task skills and 25 engineering principles. `pes-mode` selects among **22 playbooks** and loads supporting skills only when a step needs them. Twenty playbooks are selectable by default; `Shipping` and `Autopilot-full` require explicit, per-PR merge authorization.
 
 ## Invocation
 
@@ -114,6 +114,7 @@ Each principle is a one-rule skill that `pes-mode` applies and cites. They are l
 | [`minimize-reader-load`](../plugins/pes/skills/principle-minimize-reader-load/SKILL.md) | Count layers and hidden state; collapse what the reader must trace |
 | [`outcome-oriented-execution`](../plugins/pes/skills/principle-outcome-oriented-execution/SKILL.md) | Converge on the target design instead of preserving throwaway states |
 | [`experience-first`](../plugins/pes/skills/principle-experience-first/SKILL.md) | Choose user experience over implementation convenience |
+| [`validate-before-building`](../plugins/pes/skills/principle-validate-before-building/SKILL.md) | Prototype material product, UX, or user-flow uncertainty and get approval before implementation |
 | [`exhaust-the-design-space`](../plugins/pes/skills/principle-exhaust-the-design-space/SKILL.md) | Build competing prototypes before committing to a novel design |
 | [`build-the-lever`](../plugins/pes/skills/principle-build-the-lever/SKILL.md) | Build the tool that does or proves the work instead of doing it by hand |
 | [`model-the-domain`](../plugins/pes/skills/principle-model-the-domain/SKILL.md) | Encode the domain in a structure instead of scattered conditionals |

@@ -31,6 +31,7 @@ export const PRESERVED_FILES = [
   "plugins/pes/README.md",
   "plugins/pes/assets/pes-icon.png",
   "plugins/pes/skills/fix-merge-conflicts/SKILL.md",
+  "plugins/pes/skills/principle-validate-before-building/SKILL.md",
   "plugins/pes/skills/pes-mode/playbooks/autopilot-stack.md",
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.mjs",
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.test.mjs",

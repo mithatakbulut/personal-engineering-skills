@@ -335,6 +335,9 @@ function assertPolicy(pluginRoot) {
   }
   assert.match(pesMode, /\*\*Supervised browser writes\.\*\*/);
   assert.match(pesMode, /Do not bypass the boundary through a terminal command, API, page script, another MCP tool, or a subagent/);
+  const validateBeforeBuilding = readFileSync(join(pluginRoot, "skills/principle-validate-before-building/SKILL.md"), "utf8");
+  assert.match(validateBeforeBuilding, /material product, UX, or user-flow uncertainty/);
+  assert.match(validateBeforeBuilding, /explicit human approval/);
   const agent = readFileSync(join(pluginRoot, "agents/pes-agent.md"), "utf8");
   assert.match(agent, /do not recursively activate `pes-mode` orchestration/);
 
@@ -470,6 +473,85 @@ test("P1 Supervised browser: the no-block principle names the external-write exc
   assert.match(principle, /Request approval per `\.\.\/supervised-browser\/SKILL\.md`/);
 });
 
+test("P0 Validate Before Building: material product, UX, and user-flow uncertainty trigger a prototype", () => {
+  const principle = readFileSync(join(PLUGIN_ROOT, "skills/principle-validate-before-building/SKILL.md"), "utf8");
+  assert.match(principle, /^name: principle-validate-before-building$/m);
+  assert.match(principle, /material product, UX, or user-flow uncertainty/);
+  assert.match(principle, /Before implementation, assess the task\./);
+  assert.match(principle, /`\.\.\/pes-mode\/playbooks\/prototype\.md`/);
+  assert.ok(existsSync(join(PLUGIN_ROOT, "skills/pes-mode/playbooks/prototype.md")));
+  for (const trigger of [
+    /\*\*Product\*\*: which capability, scope, or tradeoff/,
+    /\*\*UX\*\*: which layout, interaction, density, or feedback/,
+    /\*\*User flow\*\*: the sequence, entry points, states, or recovery path/,
+    /the answer would change what you build/,
+    /new user-facing flow with no precedent/,
+    /competing directions that both look plausible/,
+    /acceptance depends on feel/,
+  ]) {
+    assert.match(principle, trigger, String(trigger));
+  }
+  for (const rule of [
+    /lightweight visual or interactive prototype/,
+    /throwaway and isolated from production source/,
+    /project's existing design language/,
+    /mock data/,
+    /No production code changes, backend implementation, migrations, or new dependencies/,
+    /explicit human approval/,
+    /Silence, auto-approval, a previous approval for another change/,
+    /The gate applies once per direction, not to every implementation step/,
+  ]) {
+    assert.match(principle, rule, String(rule));
+  }
+});
+
+test("P0 Validate Before Building: clear, routine, settled, and technical work skip the gate", () => {
+  const principle = readFileSync(join(PLUGIN_ROOT, "skills/principle-validate-before-building/SKILL.md"), "utf8");
+  for (const skip of [
+    /Requirements are clear enough to implement and verify/,
+    /routine bug fix, refactor, infrastructure change, or backend optimization/,
+    /uncertainty is purely technical/,
+    /Use `architect`, `arena`, or the Prototype playbook for that/,
+    /UI work with a settled direction does not/,
+    /task only touches UI without changing product direction or user flow/,
+    /When in doubt, ask whether a prototype would change the build\. If not, proceed\./,
+  ]) {
+    assert.match(principle, skip, String(skip));
+  }
+});
+
+test("P0 Validate Before Building: Feature gates implementation until explicit approval", () => {
+  const principle = readFileSync(join(PLUGIN_ROOT, "skills/principle-validate-before-building/SKILL.md"), "utf8");
+  const prototypeStep = principle.indexOf("1. Prototype per");
+  const presentStep = principle.indexOf("2. Present the proposed experience");
+  const waitStep = principle.indexOf("3. Wait for an explicit human approval");
+  const resumeStep = principle.indexOf("4. Record the approval");
+  assert.ok(prototypeStep >= 0 && prototypeStep < presentStep, "the prototype is built before it is presented");
+  assert.ok(presentStep < waitStep, "the experience is presented before approval is requested");
+  assert.ok(waitStep < resumeStep, "implementation resumes only after approval is recorded");
+
+  const feature = readFileSync(join(PLUGIN_ROOT, "skills/pes-mode/playbooks/feature.md"), "utf8");
+  const gate = feature.indexOf("Validate before building.");
+  const architect = feature.indexOf("`architect` for the shape");
+  const delegate = feature.indexOf("Delegate code-writing");
+  assert.ok(gate >= 0, "the Feature playbook names the validation gate");
+  assert.ok(gate < architect, "the validation gate runs before design work");
+  assert.ok(gate < delegate, "the validation gate runs before implementation dispatch");
+  assert.match(feature, /wait for explicit approval/);
+  assert.match(feature, /Do not dispatch implementation or edit production source until approved/);
+
+  const prototype = readFileSync(join(PLUGIN_ROOT, "skills/pes-mode/playbooks/prototype.md"), "utf8");
+  assert.match(prototype, /Validate Before Building/);
+  assert.match(prototype, /wait for explicit approval before handing the chosen direction to \*\*Feature\*\*/);
+
+  const mode = readFileSync(join(PLUGIN_ROOT, "skills/pes-mode/SKILL.md"), "utf8");
+  assert.match(mode, /Material product, UX, or user-flow uncertainty before implementation → \*\*Validate Before Building\*\*/);
+  assert.match(mode, /\*\*Validate Before Building\.\*\*/);
+
+  const noBlock = readFileSync(join(PLUGIN_ROOT, "skills/principle-never-block-on-the-human/SKILL.md"), "utf8");
+  assert.match(noBlock, /Material product, UX, or user-flow uncertainty is a product-direction gate/);
+});
+
 test("P0 Conflict stages: cherry-pick keeps the real base in stage 1", async () => {
   await withTempDir((tmp) => {
     const repo = join(tmp, "repo");
@@ -558,6 +640,27 @@ test("P1 Sync: transformText applies PES policy to pristine upstream inputs", ()
   assert.match(transformText("\n## Playbooks\n", "skills/pes-mode/SKILL.md"), /## Live progress/);
   assert.match(mode, /mid-turn or to confirm terminal status and no pending child runs/);
   assert.match(mode, /\*\*Supervised browser writes\.\*\*/);
+  assert.match(mode, /Material product, UX, or user-flow uncertainty before implementation/);
+  assert.match(mode, /\*\*Validate Before Building\.\*\*/);
+
+  const feature = transformText(
+    upstreamFile("plugins/pstack/skills/poteto-mode/playbooks/feature.md"),
+    "skills/pes-mode/playbooks/feature.md",
+  );
+  assert.match(feature, /Validate before building\./);
+  assert.match(feature, /Do not dispatch implementation or edit production source until approved/);
+
+  const prototype = transformText(
+    "6. Present alternatives, tradeoffs, and a recommendation. The output is the decision plus the throwaway artifact, not shippable code. Hand the chosen direction to **Feature** (or `architect` for the shape) for the real build.\n",
+    "skills/pes-mode/playbooks/prototype.md",
+  );
+  assert.match(prototype, /wait for explicit approval before handing the chosen direction/);
+
+  const experience = transformText(
+    "- Prototype before committing (design decisions are cheaper in throwaway HTML than production code)\n",
+    "skills/principle-experience-first/SKILL.md",
+  );
+  assert.match(experience, /principle-validate-before-building/);
 
   const worker = transformText(upstreamFile("plugins/pstack/skills/poteto-mode/worker.md"), "skills/pes-mode/worker.md");
   assert.match(worker, /A live-service browser action that creates, changes, deletes, or grants access is not yours to approve/);
@@ -575,6 +678,12 @@ test("P1 Sync: transformText applies PES policy to pristine upstream inputs", ()
   );
   assert.match(noBlock, /is an external write even when the service could undo it/);
   assert.match(noBlock, /Request approval per `\.\.\/supervised-browser\/SKILL\.md`/);
+  const productGate = transformText(
+    "- Product direction comes from the human. Execution should not block.\n",
+    "skills/principle-never-block-on-the-human/SKILL.md",
+  );
+  assert.match(productGate, /product-direction gate/);
+  assert.match(productGate, /principle-validate-before-building/);
 });
 
 test("P1 Sync: full regeneration preserves policy overlays, attribution, and standalone licenses", async () => {

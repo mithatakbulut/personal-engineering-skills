@@ -30,6 +30,12 @@ Task → Plan → Implement → Review → Verify → PR ready
 
 Each playbook is a checklist with a stop condition. You can ask for plan-only, review-only, or verify-only work.
 
+## Product validation gate
+
+Before implementation, `pes-mode` checks for material product, UX, or user-flow uncertainty. Uncertainty is material when the wrong choice would force a rewrite, such as a new user-facing flow with no precedent or competing directions that both look plausible. When it exists, PES builds a disposable prototype in the project's existing design language with mock data, keeps production code and migrations untouched, presents the direction, and waits for explicit human approval before implementation. After approval, the normal route resumes at Feature.
+
+Clear requirements, routine bug fixes, refactors, infrastructure changes, and backend optimizations skip the gate. UI work with a settled direction, and uncertainty that is purely technical, also skip it. The gate applies once per direction, not to every implementation step.
+
 ## Delegation
 
 PES delegates implementation, review, and investigation through T3 Code's `delegate_task`.

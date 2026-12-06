@@ -9,7 +9,8 @@ Initial public release.
 ### Added
 
 - `pes-mode`, a task router that selects one of 22 playbooks and loads supporting skills on demand. Simple requests stay lightweight and explicit invocations take precedence.
-- 72 bundled skills: 48 task skills for planning, implementation, debugging, review, verification, PR work, browser actions, and coordination, plus 24 engineering principles.
+- 73 bundled skills: 48 task skills for planning, implementation, debugging, review, verification, PR work, browser actions, and coordination, plus 25 engineering principles.
+- `principle-validate-before-building`, a conditional gate that prototypes material product, UX, or user-flow uncertainty with mock data and waits for explicit approval before implementation. Clear requirements, routine fixes, refactors, infrastructure changes, and backend optimizations skip it.
 - Role-based model routing through a machine-local sheet at `~/.config/pes/models.md`, with provider-specific reasoning options, no silent fallback, and `inherit-parent` support.
 - Opt-in adaptive model routing: off by default, one bounded escalation per task or PR to one validated target, with no effect on effort, fallback, review, or merge policy.
 - Independent review through `interrogate` and the thermo-nuclear reviewers, with findings proven by a run.

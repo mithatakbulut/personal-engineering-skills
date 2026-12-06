@@ -61,7 +61,7 @@ Publish a new version that fixes the problem. Do not move or delete a published 
 
 The initial release covers:
 
-- the `pes-mode` workflow, 22 playbooks, 72 skills, and 24 engineering principles;
+- the `pes-mode` workflow, 22 playbooks, 73 skills, and 25 engineering principles;
 - role-based model routing with a machine-local sheet, no silent fallback, and opt-in adaptive routing;
 - independent review, evidence-based verification, and visual PR evidence;
 - supervised browser actions for consequential live-service changes;
