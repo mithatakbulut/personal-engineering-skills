@@ -1,6 +1,6 @@
 # Skills and playbooks
 
-PES bundles **73 skills**: 48 task skills and 25 engineering principles. `pes-mode` selects among **22 playbooks** and loads supporting skills only when a step needs them. Twenty playbooks are selectable by default; `Shipping` and `Autopilot-full` require explicit, per-PR merge authorization.
+PES bundles **74 skills**: 49 task skills and 25 engineering principles. `pes-mode` selects among **22 playbooks** and loads supporting skills only when a step needs them. Twenty playbooks are selectable by default; `Shipping` and `Autopilot-full` require explicit, per-PR merge authorization.
 
 ## Invocation
 
@@ -94,6 +94,7 @@ You normally invoke `pes-mode` and let it choose the rest. Naming a skill direct
 | Skill | What it does | Use it when |
 |---|---|---|
 | [`arena`](../plugins/pes/skills/arena/SKILL.md) | Runs several candidates at one brief and grafts the strongest parts together | One attempt would lock in the wrong shape |
+| [`deliberate`](../plugins/pes/skills/deliberate/SKILL.md) | Runs blind independent reasoning, anonymous cross-critique, and rebuttal across models, then synthesizes an evidence-weighted decision record | A contested decision needs independent models to challenge each other before implementation |
 | [`swarm`](../plugins/pes/skills/swarm/SKILL.md) | Fans out slices or a race and returns one report | You explicitly want parallel coverage |
 | [`automate-me`](../plugins/pes/skills/automate-me/SKILL.md) | Drafts a personal mode skill from your working habits | You want agents to follow how you work |
 | [`reflect`](../plugins/pes/skills/reflect/SKILL.md) | Mines a session for durable lessons and routes each to a skill edit | After a run that taught something reusable |

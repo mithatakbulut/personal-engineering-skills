@@ -26,6 +26,8 @@ A role with no line in the device sheet uses its built-in default. A role line o
 | `arena cross-judge pool` | Opus 5.5 at `effort=high`, Gemini 4 Neon at `thought_level=xhigh` |
 | `swarm workers` | `claudeAgent/claude-opus-5-5 effort=high` |
 | `interrogate reviewers` | Fable 5.2 at `effort=high`, Opus 5.5 at `effort=high`, Gemini 4 Neon at `thought_level=xhigh` |
+| `deliberate participants` | Fable 5.2 at `effort=high`, Opus 5.5 at `effort=high`, Gemini 4 Neon at `thought_level=xhigh` |
+| `deliberate moderator` | Opus 5.5 at `effort=high`, Gemini 4 Neon at `thought_level=xhigh` (first entry that is not a participant in the run) |
 
 These are starting points, not requirements. A default that your provider does not offer is reported when a role uses it; the fix is a sheet line for that role, not a silent substitution. Until you create a sheet, roles use these defaults, so run `/pes-setup` before your first task if they are not the models you want.
 
@@ -39,13 +41,17 @@ feature, refactoring: <providerInstanceId>/<modelId> <optionId>=<value>
 bug-fix: <providerInstanceId>/<modelId> <optionId>=<value>
 arena runners: <target>, <target>, <target>
 interrogate reviewers: <target>, <target>
+deliberate participants: <target>, <target>, <target>
+deliberate moderator: <target>, <target>
 swarm workers: inherit-parent
+
 session hook: on
 ```
 
 - An entry is `providerInstanceId/modelId` plus the reasoning option that provider exposes. The option IDs differ: `effort` on Claude, `reasoningEffort` on Codex and Grok, `thought_level` on Antigravity, `variant` on OpenCode. Never copy an option name from one provider to another.
 - `inherit-parent` or `auto` runs the role on the parent chat's model by omitting an explicit target.
-- Panel roles (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`) take a list. One subagent runs per entry, and the list length sets the fan-out. `swarm` is the exception: it stays serial unless you explicitly request parallel execution.
+- Panel roles (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`, `deliberate participants`, `deliberate moderator`) take a list. One subagent runs per entry, and the list length sets the fan-out. `swarm` is the exception: it stays serial unless you explicitly request parallel execution.
+
 - A panel should span at least two model families. A family is the first segment of the model ID's last `/` part, except Fable, which counts as its own family.
 - `session hook: on|off` controls whether the installer-written hook tells new chats when to activate `pes-mode`.
 - The sheet contains provider and model names only. Never put an API key, token, or password in it.

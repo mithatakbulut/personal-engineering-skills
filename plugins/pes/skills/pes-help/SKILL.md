@@ -78,6 +78,7 @@ The default answer is `/pes-mode`, which runs most of the others when its steps 
 | Know what a small diff could break outside itself | [`/blast-radius`](../blast-radius/SKILL.md) |
 | Settle types and module shape before code that crosses a function boundary | [`/architect`](../architect/SKILL.md) |
 | Get several attempts at one brief, merged into the best one | [`/arena`](../arena/SKILL.md) |
+| Decide a contested question before implementing, with independent models challenging each other | [`/deliberate`](../deliberate/SKILL.md) |
 | Run checks across slices or compare workers; delegation is serial by default | [`/swarm`](../swarm/SKILL.md) |
 | Have different models review a diff and try to break it | [`/interrogate`](../interrogate/SKILL.md) |
 | Fix a bug test-first when a cheap local test exists | [`/tdd`](../tdd/SKILL.md) |

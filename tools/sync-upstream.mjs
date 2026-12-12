@@ -44,7 +44,9 @@ export const PRESERVED_FILES = [
   "plugins/pes/README.md",
   "plugins/pes/assets/pes-icon.png",
   "plugins/pes/skills/fix-merge-conflicts/SKILL.md",
+  "plugins/pes/skills/deliberate/SKILL.md",
   "plugins/pes/skills/principle-validate-before-building/SKILL.md",
+
   "plugins/pes/skills/pes-mode/playbooks/autopilot-stack.md",
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.mjs",
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.test.mjs",
@@ -161,8 +163,12 @@ export function transformText(text, relPath, version = VERSION) {
     ).replace(
       "Run parallel checks over slices, or race workers, as parallel subagents",
       "Run checks across slices or compare workers; delegation is serial by default",
+    ).replace(
+      "| Get several attempts at one brief, merged into the best one | [`/arena`](../arena/SKILL.md) |\n",
+      "| Get several attempts at one brief, merged into the best one | [`/arena`](../arena/SKILL.md) |\n| Decide a contested question before implementing, with independent models challenging each other | [`/deliberate`](../deliberate/SKILL.md) |\n",
     );
   }
+
   if (relPath === "agents/pes-agent.md") {
     out = out.replace("# Poteto subagent", "# PES subagent");
   }
@@ -262,7 +268,24 @@ function applyPesOverlays(out, relPath) {
     (_, tail) => `Use each subagent's configured model and reasoning option per the Subagents section${tail || ""}.`,
   );
 
+  if (relPath === "models.json") {
+    // PES-owned deliberation roles ride the upstream tiers: participants take
+    // the panel tier, the moderator the judges pool. Text surgery keeps the
+    // upstream one-role-per-line formatting byte-identical; a re-run is a
+    // no-op, and a missing anchor is caught by REQUIRED_OVERLAYS.
+    if (out.includes('"deliberate participants"')) return out;
+    return out.replace(
+      '    { "role": "interrogate reviewers", "tier": "panel", "skill": "interrogate" }\n  ],',
+      '    { "role": "interrogate reviewers", "tier": "panel", "skill": "interrogate" },\n    { "role": "deliberate participants", "tier": "panel", "skill": "deliberate" },\n    { "role": "deliberate moderator", "tier": "judges", "skill": "deliberate" }\n  ],',
+    );
+  }
+
+
   if (relPath === "skills/pes-mode/SKILL.md") {
+    out = out.replace(
+      "- Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.",
+      "- Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**. Contested pre-implementation decision → **deliberate** (`../deliberate/SKILL.md`, explicit invocation only; never auto-route routine work).",
+    );
     out = out.replace(
       "- A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.",
       "- A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.\n- Material product, UX, or user-flow uncertainty before implementation → **Validate Before Building** (`../principle-validate-before-building/SKILL.md`): prototype per `playbooks/prototype.md`, present it, and wait for explicit approval before production code. Skip clear requirements and routine bug fixes, refactors, infrastructure changes, and backend optimizations.",
@@ -354,7 +377,7 @@ function applyPesOverlays(out, relPath) {
         "Use quick edit for a request to inspect or change specific assignments, including the side-chat prompt above. Use full setup below only when the user asks for full setup, a budget-wide change, or initial setup. In quick edit:",
         "",
         "1. Call `orchestrator_capabilities` and search for requested or existing model IDs omitted from its short list. Show the runnable provider instances, models and their supported reasoning options, and the current role assignments. Read the sheet fresh; if it is missing, explain that full setup is needed. Do not migrate, normalize, or remove unrelated lines.",
-        "2. Interpret natural-language changes to a role, including adding, removing, replacing, or reordering entries in `interrogate reviewers`, `arena runners`, and `arena cross-judge pool`. Preserve all other bytes, including comments, budget, and session hook. Ask only if the intended role or target is ambiguous. Follow the panel and vendor rules in step 3(c), and never invent a model, provider, or option. Do not change a running worker.",
+        "2. Interpret natural-language changes to a role, including adding, removing, replacing, or reordering entries in `interrogate reviewers`, `arena runners`, `arena cross-judge pool`, `deliberate participants`, and `deliberate moderator`. Preserve all other bytes, including comments, budget, and session hook. Ask only if the intended role or target is ambiguous. Follow the panel and vendor rules in step 3(c), and never invent a model, provider, or option. Do not change a running worker.",
         "3. Copy the current sheet to a baseline temp file, construct a candidate from that baseline, and obtain a fresh catalog as in step 4. Run `node <plugin root>/skills/pes-setup/scripts/t3-sheet.mjs <candidate> <catalog.json>`. Resolve every problem without silently changing unrelated configuration; if an unrelated existing line or default fails validation, explain and ask the user how to proceed. Node and successful validation are required before saving.",
         "4. Save with `node <plugin root>/skills/pes-setup/scripts/save-sheet.mjs save <sheet> <baseline> <catalog.json> <candidate>`. It checks the baseline again, validates, and atomically replaces the sheet while retaining the prior version as `<sheet>.previous`. If the sheet changed, reload and reapply the requested edit. Report the changed assignments. On “revert the last change”, copy the current sheet as the baseline, build a fresh catalog including the previous sheet's targets, and run `node <plugin root>/skills/pes-setup/scripts/save-sheet.mjs revert <sheet> <baseline> <catalog.json>`. Revert validates the prior version and swaps it with the current one. If validation fails, leave the sheet unchanged and explain why. The previous file is recovery history, not an active configuration source.",
         "",
@@ -387,6 +410,24 @@ function applyPesOverlays(out, relPath) {
     out = out.replace(
       "is from a retired role. Drop it.",
       "is from a retired role. Drop it. The opt-in `# adaptive routing` line and one validated `escalation target:` line are not roles: keep them when present, and never add them during full setup.",
+    );
+    // Deliberate roles are panel/judges roles: the old-default migrations, the
+    // panel-family rule, and the step 5 sheet template must name them too.
+    out = out.replace(
+      "in a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`) is an old default",
+      "in a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`, `deliberate participants`, `deliberate moderator`) is an old default",
+    ).replace(
+      "In a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`), a list of exactly",
+      "In a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`, `deliberate participants`, `deliberate moderator`), a list of exactly",
+    ).replace(
+      "For panel roles (`arena runners`, `interrogate reviewers`) the value is a list",
+      "For panel roles (`arena runners`, `interrogate reviewers`, `deliberate participants`) the value is a list",
+    ).replace(
+      "Each panel list, and the cross-judge pool, needs at least two model families",
+      "Each panel list, and the cross-judge pool and deliberate moderator pools, needs at least two model families",
+    ).replace(
+      "interrogate reviewers: claudeAgent/claude-fable-5-2 effort=high, claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh\nsession hook: on",
+      "interrogate reviewers: claudeAgent/claude-fable-5-2 effort=high, claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh\ndeliberate participants: claudeAgent/claude-fable-5-2 effort=high, claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh\ndeliberate moderator: claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh\nsession hook: on",
     );
   } else if (relPath === "skills/pes-mode/worker.md") {
     out = out.replace(
@@ -905,6 +946,9 @@ const REQUIRED_OVERLAYS = [
   ["plugins/pes/skills/pes-setup/SKILL.md", "## Native side chat and quick edit"],
   ["plugins/pes/skills/pes-setup/SKILL.md", "Treat `# adaptive routing: on` and one `escalation target:` line as opt-in settings"],
   ["plugins/pes/skills/pes-setup/SKILL.md", "keep them when present, and never add them during full setup"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "Contested pre-implementation decision → **deliberate**"],
+  ["plugins/pes/skills/pes-setup/SKILL.md", "deliberate participants: claudeAgent/claude-fable-5-2"],
+  ["plugins/pes/models.json", "\"role\": \"deliberate moderator\""],
   ["plugins/pes/skills/arena/SKILL.md", "No automatic model fallback"],
   ["plugins/pes/skills/swarm/SKILL.md", "No automatic model fallback"],
   ["plugins/pes/skills/interrogate/SKILL.md", "sequentially"],
