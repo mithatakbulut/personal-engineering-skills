@@ -25,7 +25,7 @@ If a candidate produces no output, proceed with N-1 and note the dropout.
 
 ## Phase C: Cross-judge
 
-After all Phase B candidates complete, spawn one judge, briefed to inspect only and change no file, from the `arena cross-judge pool` line in the model sheet, by default the entries in [Models](#models), in that order. The judge is never from the parent's vendor, and Fable counts as Claude for that check, so use the first entry from another vendor. An `auto` or `inherit-parent` entry is the parent model. If `orchestrator_capabilities` names no `inheritedModel`, use the first real target and say that the vendor check did not run. If `delegate_task` rejects the selected judge target, report the rejected target and error and stop Phase C (no automatic fallback). While you read in Phase D, the judge scores each candidate, by path label, on each rubric criterion and recommends a base.
+After all Phase B candidates complete, spawn one judge, briefed to inspect only and change no file, from the `arena cross-judge pool` line in the model sheet, by default the entries in [Models](#models), in that order. The judge is never from the parent's vendor, and Fable counts as Claude for that check, so use the first entry from another vendor. An `auto` or `inherit-parent` entry is the parent model. If `orchestrator_capabilities` names no `inheritedModel`, use the first real target and say that the vendor check did not run. If `delegate_task` rejects the selected judge target, report the rejected target and error and stop Phase C (no automatic fallback). The user may then explicitly waive the cross-judge in this thread or name a substitute from the configured pool; record either verbatim in the Phase F note. A waiver never counts as a judge verdict. While you read in Phase D, the judge scores each candidate, by path label, on each rubric criterion and recommends a base.
 
 ## Phase D: Pick a base
 
@@ -38,6 +38,10 @@ Pick the base a future maintainer can extend most easily without breaking invari
 Walk each losing candidate once more for what is worth porting into the base, usually one or two things per candidate, not most of it. Fold each graft in by hand, per the **redesign-from-first-principles** principle skill, so the result stays coherent under one mental model. Don't paste mechanically.
 
 If the candidates converge on one shape, that is strong agreement. Note it and ship the consensus shape. No graft is needed. If they wildly diverge, Phase A was under-specified. Reframe and re-run rather than averaging the divergence.
+
+## Advisory variant
+
+Use when the user wants opinions or alternatives, not a synthesized artifact in the repo (a jury, a bake-off of positions, generated mockups to choose from). Frame stays Phase A, but every candidate brief is read-only: produce a position and, where the task calls for a visual, an artifact file under its `/tmp/arena-<slug>/candidate-<n>/` path; no repo writes, no graft. Phase C cross-judge is optional and skipped unless asked. Phase D becomes a presentation: agreement matrix (where candidates converge), verbatim dissent, and the artifacts, for the user to pick from. Nothing is implemented from an advisory run until the user picks and a separate implementation step starts. `disable-model-invocation` still applies.
 
 ## Phase F: Verify
 
