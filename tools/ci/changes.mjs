@@ -36,6 +36,7 @@ export const PRESERVED_FILES = [
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.test.mjs",
   "plugins/pes/skills/pes-mode/scripts/live-progress/README.md",
   "plugins/pes/skills/supervised-browser/SKILL.md",
+  "plugins/pes/skills/pes-mode/playbooks/audit.md",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.mjs",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs",
   "plugins/pes/skills/pr-visual-evidence/SKILL.md",
