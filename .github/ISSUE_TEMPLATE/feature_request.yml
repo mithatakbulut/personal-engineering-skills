@@ -1,0 +1,39 @@
+name: Feature request
+description: Propose a change to PES or its documentation
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: The real situation that PES handles badly or not at all. Include an example task if you have one.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The smallest change that would address it. Name an existing skill, playbook, or tool if one is close.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing workflows, configuration, or documentation that might already solve it.
+    validations:
+      required: false
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and risks
+      description: Which hosts, files, or policies would change? Is this a new skill, a playbook change, or a documentation fix?
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: This is not a security vulnerability (those go through SECURITY.md).
+          required: true

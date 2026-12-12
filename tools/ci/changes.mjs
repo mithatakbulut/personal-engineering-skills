@@ -31,6 +31,9 @@ export const PRESERVED_FILES = [
   "plugins/pes/README.md",
   "plugins/pes/assets/pes-icon.png",
   "plugins/pes/skills/fix-merge-conflicts/SKILL.md",
+  "plugins/pes/skills/deliberate/SKILL.md",
+  "plugins/pes/skills/principle-validate-before-building/SKILL.md",
+
   "plugins/pes/skills/pes-mode/playbooks/autopilot-stack.md",
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.mjs",
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.test.mjs",
@@ -39,6 +42,7 @@ export const PRESERVED_FILES = [
   "plugins/pes/skills/pes-mode/playbooks/audit.md",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.mjs",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs",
+  "plugins/pes/skills/pes-setup/scripts/t3-sheet.mjs",
   "plugins/pes/skills/pr-visual-evidence/SKILL.md",
   "plugins/pes/skills/pr-visual-evidence/references/playwright-capture.md",
   "plugins/pes/skills/pr-visual-evidence/scripts/evidence.mjs",

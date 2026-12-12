@@ -14,8 +14,25 @@ const VERSION = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
 const LOCK_TEXT = readFileSync(join(ROOT, "upstream.lock.yaml"), "utf8");
 const PES_REPO = "mithatakbulut/personal-engineering-skills";
 const PES_URL = `https://github.com/${PES_REPO}`;
+const PES_HOMEPAGE = "https://mithatakbulut.com/pes";
 const PES_AUTHOR = { name: "PES Maintainers", url: "https://github.com/mithatakbulut" };
-const PES_DESCRIPTION = "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.";
+const PES_DESCRIPTION = "Structured engineering workflows for AI coding agents: plan, implement, independently review, verify, and deliver software changes.";
+const PES_SHORT_DESCRIPTION = "Plan, implement, independently review, verify, and deliver software changes.";
+const PES_KEYWORDS = [
+  "ai-coding-agents",
+  "t3-code",
+  "pes-mode",
+  "workflow",
+  "code-review",
+  "verification",
+  "subagents",
+  "skills",
+  "claude-code",
+  "codex",
+  "antigravity",
+  "kiro",
+  "opencode",
+];
 const LICENSES = ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos"];
 
 // Files PES owns outright or intentionally forks. A sync preserves them byte
@@ -27,6 +44,9 @@ export const PRESERVED_FILES = [
   "plugins/pes/README.md",
   "plugins/pes/assets/pes-icon.png",
   "plugins/pes/skills/fix-merge-conflicts/SKILL.md",
+  "plugins/pes/skills/deliberate/SKILL.md",
+  "plugins/pes/skills/principle-validate-before-building/SKILL.md",
+
   "plugins/pes/skills/pes-mode/playbooks/autopilot-stack.md",
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.mjs",
   "plugins/pes/skills/pes-mode/scripts/live-progress/progress.test.mjs",
@@ -36,6 +56,7 @@ export const PRESERVED_FILES = [
   "plugins/pes/skills/pes-mode/playbooks/audit.md",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.mjs",
   "plugins/pes/skills/pes-setup/scripts/save-sheet.test.mjs",
+  "plugins/pes/skills/pes-setup/scripts/t3-sheet.mjs",
   "plugins/pes/skills/pr-visual-evidence/SKILL.md",
   "plugins/pes/skills/pr-visual-evidence/references/playwright-capture.md",
   "plugins/pes/skills/pr-visual-evidence/scripts/evidence.mjs",
@@ -101,6 +122,9 @@ export function transformText(text, relPath, version = VERSION) {
     ).replace(
       /npx -y github:chhoumann\/t3-pstack(?= install)/g,
       "npx -y github:" + PES_REPO,
+    ).replace(
+      /^# Poteto help$/m,
+      "# PES Help",
     );
   } else if (relPath === "tools/install.mjs" || relPath === "tools/install/common.mjs") {
     // These files name the distribution's own repository, never the upstream source.
@@ -131,6 +155,24 @@ export function transformText(text, relPath, version = VERSION) {
   if (relPath === "skills/pes-help/SKILL.md") {
     // After the rename, so the sentence keeps the upstream project names.
     out = out.replace("pes is pes rewritten for T3 Code,", "PES builds on pstack and t3-pstack for T3 Code,");
+    out = out.replace(
+      "`/pes:pes-mode` on Claude Code, `$pes:pes-mode` on Codex, and `/pes-mode` on Kiro.",
+      "`/pes:pes-mode` on Claude Code, `$pes:pes-mode` on Codex, and `/pes-mode` on Antigravity and Kiro.",
+    );
+    out = out.replace(
+      "Installing changes nothing until the user invokes a skill. Only `/pes-setup` loads from the user's words.",
+      "With the session hook active, PES routes qualifying engineering tasks automatically; users can also invoke skills explicitly.",
+    ).replace(
+      "Run parallel checks over slices, or race workers, as parallel subagents",
+      "Run checks across slices or compare workers; delegation is serial by default",
+    ).replace(
+      "| Get several attempts at one brief, merged into the best one | [`/arena`](../arena/SKILL.md) |\n",
+      "| Get several attempts at one brief, merged into the best one | [`/arena`](../arena/SKILL.md) |\n| Decide a contested question before implementing, with independent models challenging each other | [`/deliberate`](../deliberate/SKILL.md) |\n",
+    );
+  }
+
+  if (relPath === "agents/pes-agent.md") {
+    out = out.replace("# Poteto subagent", "# PES subagent");
   }
 
   // Installer local-checkout default + uninstall subcommand (PES-authored)
@@ -147,7 +189,7 @@ export function transformText(text, relPath, version = VERSION) {
       'const origin = npxOrigin(packageRoot) ?? HOME_REPO;',
       'const origin = npxOrigin(packageRoot) ?? (existsSync(join(packageRoot, "plugins", "pes")) ? packageRoot : HOME_REPO);',
     );
-    out = out.replace(
+    out = out.replaceAll(
       '<install|update|doctor>',
       '<install|update|doctor|uninstall>',
     );
@@ -181,20 +223,34 @@ export function transformText(text, relPath, version = VERSION) {
     plugin.version = version;
     return JSON.stringify(manifest, null, 2) + "\n";
   }
+  if (relPath === ".agents/plugins/marketplace.json") {
+    const manifest = JSON.parse(out);
+    manifest.interface = { ...manifest.interface, displayName: "Personal Engineering Skills (PES)" };
+    for (const plugin of manifest.plugins ?? []) {
+      if (plugin.name === "pes") plugin.category = "Developer Tools";
+    }
+    return JSON.stringify(manifest, null, 2) + "\n";
+  }
   if (/^\.(?:claude|codex|antigravity)-plugin\/plugin\.json$/.test(relPath)) {
     const manifest = JSON.parse(out);
     manifest.version = version;
     manifest.description = PES_DESCRIPTION;
     manifest.author = PES_AUTHOR;
-    manifest.homepage = PES_URL;
+    manifest.homepage = PES_HOMEPAGE;
     manifest.repository = PES_URL;
+    if (manifest.keywords) manifest.keywords = PES_KEYWORDS;
     if (manifest.displayName) manifest.displayName = "Personal Engineering Skills (PES)";
     if (relPath === ".codex-plugin/plugin.json") {
       Object.assign(manifest.interface, {
         displayName: "Personal Engineering Skills (PES)",
-        developerName: PES_AUTHOR.name,
+        shortDescription: PES_SHORT_DESCRIPTION,
         longDescription: PES_DESCRIPTION,
-        websiteURL: PES_URL,
+        developerName: PES_AUTHOR.name,
+        websiteURL: PES_HOMEPAGE,
+        defaultPrompt: [
+          "Plan and implement this in pes-mode.",
+          "Interrogate this diff with multiple models.",
+        ],
         composerIcon: "./assets/pes-icon.png",
         logo: "./assets/pes-icon.png",
       });
@@ -214,7 +270,32 @@ function applyPesOverlays(out, relPath) {
     (_, tail) => `Use each subagent's configured model and reasoning option per the Subagents section${tail || ""}.`,
   );
 
+  if (relPath === "models.json") {
+    // PES-owned deliberation roles ride the upstream tiers: participants take
+    // the panel tier, the moderator the judges pool. Text surgery keeps the
+    // upstream one-role-per-line formatting byte-identical; a re-run is a
+    // no-op, and a missing anchor is caught by REQUIRED_OVERLAYS.
+    if (out.includes('"deliberate participants"')) return out;
+    return out.replace(
+      '    { "role": "interrogate reviewers", "tier": "panel", "skill": "interrogate" }\n  ],',
+      '    { "role": "interrogate reviewers", "tier": "panel", "skill": "interrogate" },\n    { "role": "deliberate participants", "tier": "panel", "skill": "deliberate" },\n    { "role": "deliberate moderator", "tier": "judges", "skill": "deliberate" }\n  ],',
+    );
+  }
+
+
   if (relPath === "skills/pes-mode/SKILL.md") {
+    out = out.replace(
+      "- Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.",
+      "- Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**. Contested pre-implementation decision → **deliberate** (`../deliberate/SKILL.md`, explicit invocation only; never auto-route routine work).",
+    );
+    out = out.replace(
+      "- A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.",
+      "- A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.\n- Material product, UX, or user-flow uncertainty before implementation → **Validate Before Building** (`../principle-validate-before-building/SKILL.md`): prototype per `playbooks/prototype.md`, present it, and wait for explicit approval before production code. Skip clear requirements and routine bug fixes, refactors, infrastructure changes, and backend optimizations.",
+    );
+    out = out.replace(
+      "- **Experience First.** Product, UX, or feature-scope tradeoffs. Choose user delight over implementation convenience.\n",
+      "- **Experience First.** Product, UX, or feature-scope tradeoffs. Choose user delight over implementation convenience.\n- **Validate Before Building.** Before implementation with material product, UX, or user-flow uncertainty. Build a disposable prototype in the project's design language, present it, and get explicit approval before production code.\n",
+    );
     out = out.replace(
       '`mode: "async"`, full tool access (a read-only child gets "inspect only, change no file" in its brief), file pointers not inlined context, and an explicit `target` per role.',
       '`mode: "async"`, full tool access; a reviewer or investigator brief says "inspect only, change no file", but that is a behavioral instruction, not a native sandbox, so give untrusted or concurrent inspection its own disposable worktree and check its claims against the diff and tests rather than trusting them as a permission boundary; file pointers not inlined context, and an explicit `target` per role.',
@@ -242,6 +323,10 @@ function applyPesOverlays(out, relPath) {
     out = out.replace(
       /\*\*Match the model to the job\.\*\*[^\n]*/,
       "**Respect configured models and reasoning options (adaptive effort off by default).** Start from the role's line in `~/.config/pes/models.md` or its default in [Models](#models), and use its exact model and reasoning option (`effort` on Claude, `reasoningEffort` on Codex and Grok, `thought_level` on Antigravity, `variant` on OpenCode). Never automatically raise or lower a configured reasoning level unless `# adaptive effort: on` is explicitly configured in the sheet or the user explicitly asks for a different level for this task. No role runs above `xhigh`. Opus 5.5 runs at standard speed, so leave out `fastMode`, which on T3 is a priced fast mode. Verification always runs on the `swarm workers` entry (default in the **swarm** skill's Models section). **No automatic model fallback by default:** if `delegate_task` rejects a configured target (`model_unavailable`, disabled provider, or invalid target), never substitute another model, provider, or parent target (`omit target`). Report the exact rejected target and error, and stop the affected step (or mark a required review gate `BLOCKED: independent review`).\n\n**Serial execution by default (`max_active_workers: 1`).** Dispatch at most one active `delegate_task` worker at a time across every workflow (`arena`, `swarm`, `interrogate`, retries, recovery, and replacement after cancellation), unless the user explicitly asks for parallel execution. Wait for the active worker to reach a terminal state and confirm via `task_status` that no pending child runs remain (`hasPendingChildRuns` false or absent) before dispatching the next worker.",
+    );
+    out = out.replace(
+      "unless the user explicitly asks for parallel execution. Wait for the active worker to reach a terminal state and confirm via `task_status` that no pending child runs remain (`hasPendingChildRuns` false or absent) before dispatching the next worker.",
+      "unless the user explicitly asks for parallel execution. Wait for the active worker to reach a terminal state and confirm via `task_status` that no pending child runs remain (`hasPendingChildRuns` false or absent) before dispatching the next worker.\n\n**Adaptive model routing is opt-in and bounded.** It is separate from adaptive effort and from automatic model fallback, and the sheet authorizes each one independently. It stays off and behavior is unchanged unless `~/.config/pes/models.md` carries `# adaptive routing: on` plus one `escalation target: <providerInstanceId>/<modelId> <optionId>=<value>` line, read fresh before each delegation like any role line. With it on, the supervisor may start one fresh worker on that target per task or per PR, when the work shows evidenced complexity (concurrency, authorization or isolation invariants, cross-layer contracts, state-machine correctness) or when repeated attempts fail on the same verified root cause. A single new review finding, a flaky test, broken infrastructure, an unclear acceptance contract, or an unavailable provider is not an escalation trigger and is investigated separately. The bounded handoff carries the task, the exact candidate head SHA, verified findings, previous attempts, affected files, reproduction, and acceptance criteria. Never replace a worker while it or its child runs can still write; cancel it and confirm terminal status with no pending child runs first. Escalation preserves serial execution, the leaf boundary, no-merge delivery, independent review, and exact-head verification. Report a rejected or unavailable escalation target with its exact error and surface a blocker instead of substituting another model, provider, or parent target. If one escalation does not resolve the same root cause, stop and report a blocker rather than escalating again. Record the trigger, rationale, requested and observed model and options, and the escalation count in the dispatch ledger.",
     );
     out = out.replace(
       "When you are a `delegate_task` child, you are a leaf. Do the work yourself, and start no subagent unless your brief names one.",
@@ -294,7 +379,7 @@ function applyPesOverlays(out, relPath) {
         "Use quick edit for a request to inspect or change specific assignments, including the side-chat prompt above. Use full setup below only when the user asks for full setup, a budget-wide change, or initial setup. In quick edit:",
         "",
         "1. Call `orchestrator_capabilities` and search for requested or existing model IDs omitted from its short list. Show the runnable provider instances, models and their supported reasoning options, and the current role assignments. Read the sheet fresh; if it is missing, explain that full setup is needed. Do not migrate, normalize, or remove unrelated lines.",
-        "2. Interpret natural-language changes to a role, including adding, removing, replacing, or reordering entries in `interrogate reviewers`, `arena runners`, and `arena cross-judge pool`. Preserve all other bytes, including comments, budget, and session hook. Ask only if the intended role or target is ambiguous. Follow the panel and vendor rules in step 3(c), and never invent a model, provider, or option. Do not change a running worker.",
+        "2. Interpret natural-language changes to a role, including adding, removing, replacing, or reordering entries in `interrogate reviewers`, `arena runners`, `arena cross-judge pool`, `deliberate participants`, and `deliberate moderator`. Preserve all other bytes, including comments, budget, and session hook. Ask only if the intended role or target is ambiguous. Follow the panel and vendor rules in step 3(c), and never invent a model, provider, or option. Do not change a running worker.",
         "3. Copy the current sheet to a baseline temp file, construct a candidate from that baseline, and obtain a fresh catalog as in step 4. Run `node <plugin root>/skills/pes-setup/scripts/t3-sheet.mjs <candidate> <catalog.json>`. Resolve every problem without silently changing unrelated configuration; if an unrelated existing line or default fails validation, explain and ask the user how to proceed. Node and successful validation are required before saving.",
         "4. Save with `node <plugin root>/skills/pes-setup/scripts/save-sheet.mjs save <sheet> <baseline> <catalog.json> <candidate>`. It checks the baseline again, validates, and atomically replaces the sheet while retaining the prior version as `<sheet>.previous`. If the sheet changed, reload and reapply the requested edit. Report the changed assignments. On “revert the last change”, copy the current sheet as the baseline, build a fresh catalog including the previous sheet's targets, and run `node <plugin root>/skills/pes-setup/scripts/save-sheet.mjs revert <sheet> <baseline> <catalog.json>`. Revert validates the prior version and swaps it with the current one. If validation fails, leave the sheet unchanged and explain why. The previous file is recovery history, not an active configuration source.",
         "",
@@ -320,15 +405,50 @@ function applyPesOverlays(out, relPath) {
       "Tell the user the sheet was written and that it applies to new sessions.",
       "Tell the user the sheet was written and that it applies to future delegations, including in active coordinators; running workers retain their model.",
     );
+    out = out.replace(
+      "Future delegations reload the sheet; existing workers keep their original model.",
+      "Future delegations reload the sheet; existing workers keep their original model. Treat `# adaptive routing: on` and one `escalation target:` line as opt-in settings in quick edit: add, replace, or remove them only when the user asks, keep the target a concrete `<providerInstanceId>/<modelId>` entry with its options (never `inherit-parent`, `auto`, or a list), and validate it like a role entry. Enabling adaptive routing authorizes neither adaptive effort nor model fallback; use the escalation target’s explicitly configured options unchanged.",
+    );
+    out = out.replace(
+      "is from a retired role. Drop it.",
+      "is from a retired role. Drop it. The opt-in `# adaptive routing` line and one validated `escalation target:` line are not roles: keep them when present, and never add them during full setup.",
+    );
+    // Deliberate roles are panel/judges roles: the old-default migrations, the
+    // panel-family rule, and the step 5 sheet template must name them too.
+    out = out.replace(
+      "in a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`) is an old default",
+      "in a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`, `deliberate participants`, `deliberate moderator`) is an old default",
+    ).replace(
+      "In a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`), a list of exactly",
+      "In a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`, `deliberate participants`, `deliberate moderator`), a list of exactly",
+    ).replace(
+      "For panel roles (`arena runners`, `interrogate reviewers`) the value is a list",
+      "For panel roles (`arena runners`, `interrogate reviewers`, `deliberate participants`) the value is a list",
+    ).replace(
+      "Each panel list, and the cross-judge pool, needs at least two model families",
+      "Each panel list, and the cross-judge pool and deliberate moderator pools, needs at least two model families",
+    ).replace(
+      "interrogate reviewers: claudeAgent/claude-fable-5-2 effort=high, claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh\nsession hook: on",
+      "interrogate reviewers: claudeAgent/claude-fable-5-2 effort=high, claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh\ndeliberate participants: claudeAgent/claude-fable-5-2 effort=high, claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh\ndeliberate moderator: claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh\nsession hook: on",
+    );
   } else if (relPath === "skills/pes-mode/worker.md") {
     out = out.replace(
       "- On T3 your kickoff is a `delegate_task` brief, and you are a leaf. Do the work yourself, and start no agent unless your kickoff names one.",
       "- On T3 your kickoff is a `delegate_task` brief, and you are a leaf. Do the work yourself, do not recursively activate `pes-mode` orchestration or run playbooks that spawn subagents, and start no agent (`delegate_task`, `invoke_subagent`, `swarm`, `arena`, `interrogate`) unless your kickoff explicitly names one. A live-service browser action that creates, changes, deletes, or grants access is not yours to approve: prepare it, report the service, account, resource, exact action, and consequences to your coordinator, and stop. Never request approval yourself and never perform it.",
     );
+  } else if (relPath === "skills/principle-experience-first/SKILL.md") {
+    out = out.replace(
+      "- Prototype before committing (design decisions are cheaper in throwaway HTML than production code)",
+      "- Prototype before committing when product, UX, or user-flow direction is materially uncertain, per `../principle-validate-before-building/SKILL.md` (design decisions are cheaper in throwaway HTML than production code)",
+    );
   } else if (relPath === "skills/principle-never-block-on-the-human/SKILL.md") {
     out = out.replace(
       "- Irreversible actions (force-push, delete production data, send external messages) still require confirmation.",
       "- Irreversible actions (force-push, delete production data, send external messages) still require confirmation.\n- A live external service action that creates, changes, deletes, or grants access is an external write even when the service could undo it. Request approval per `../supervised-browser/SKILL.md`.",
+    );
+    out = out.replace(
+      "- Product direction comes from the human. Execution should not block.",
+      "- Product direction comes from the human. Execution should not block. Material product, UX, or user-flow uncertainty is a product-direction gate: apply `../principle-validate-before-building/SKILL.md` and wait for explicit approval before implementation.",
     );
   } else if (relPath === "agents/pes-agent.md") {
     out = out.replace(
@@ -388,7 +508,18 @@ function applyPesOverlays(out, relPath) {
         "1. Trace the affected subsystem. Before the first edit, capture the baseline for any existing user-visible behavior you are about to change, following the **PR visual evidence** skill (`../pr-visual-evidence/SKILL.md`): record the base SHA, drive the same flow on that base, and keep the before artifact untouched.",
       );
     }
+    if (!out.includes("Validate before building.")) {
+      out = out.replace(
+        "**You own the design. Plan, review, verify.** Delegate implementation. Stay in the lead.",
+        "**You own the design. Plan, review, verify.** Delegate implementation. Stay in the lead.\n\n> **Validate before building.** After step 1, if the task carries material product, UX, or user-flow uncertainty, run **Validate Before Building** (`../../principle-validate-before-building/SKILL.md`) before step 2: build a throwaway prototype with mock data, present it, and wait for explicit approval. Do not dispatch implementation or edit production source until approved.",
+      );
+    }
     out = out.replace("7. If the design is contested, `interrogate` before shipping.", "7. If the design is contested, `interrogate` before opening a PR.");
+  } else if (relPath === "skills/pes-mode/playbooks/prototype.md") {
+    out = out.replace(
+      "6. Present alternatives, tradeoffs, and a recommendation. The output is the decision plus the throwaway artifact, not shippable code. Hand the chosen direction to **Feature** (or `architect` for the shape) for the real build.",
+      "6. Present alternatives, tradeoffs, and a recommendation. The output is the decision plus the throwaway artifact, not shippable code. When the decision is product, UX, or user-flow direction, apply **Validate Before Building** (`../../principle-validate-before-building/SKILL.md`) and wait for explicit approval before handing the chosen direction to **Feature** (or `architect` for the shape).",
+    );
   } else if (relPath === "skills/pes-mode/playbooks/bug-fix.md") {
     if (!out.includes("Preserve that reproduced state as the before artifact")) {
       out = out.replace(
@@ -910,20 +1041,37 @@ function main() {
 // upstream input would otherwise silently drop a PES policy or installer fix,
 // so a sync fails instead of writing a tree that is quietly missing one.
 const REQUIRED_OVERLAYS = [
+  ["plugins/pes/skills/pes-help/SKILL.md", "delegation is serial by default"],
+  ["plugins/pes/skills/pes-help/SKILL.md", "PES routes qualifying engineering tasks automatically"],
+  ["plugins/pes/agents/pes-agent.md", "# PES subagent"],
+  ["tools/install.mjs", "usage: pes <install|update|doctor|uninstall>"],
   ["plugins/pes/hooks/session-start-context.md", "Automatically activate `pes:pes-mode`"],
   ["plugins/pes/hooks/session-start-context.md", "matching playbook and leaf skills on demand"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "## Live progress"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "No automatic model fallback by default"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "Material product, UX, or user-flow uncertainty before implementation"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "**Validate Before Building.**"],
+  ["plugins/pes/skills/pes-mode/playbooks/feature.md", "Validate before building."],
+  ["plugins/pes/skills/pes-mode/playbooks/feature.md", "Do not dispatch implementation or edit production source until approved"],
+  ["plugins/pes/skills/pes-mode/playbooks/prototype.md", "wait for explicit approval before handing the chosen direction"],
+  ["plugins/pes/skills/principle-experience-first/SKILL.md", "principle-validate-before-building"],
+  ["plugins/pes/skills/principle-never-block-on-the-human/SKILL.md", "product-direction gate"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "mid-turn or to confirm terminal status and no pending child runs"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "behavioral instruction, not a native sandbox"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "**Supervised browser writes.**"],
   ["plugins/pes/hooks/session-start-context.md", "load `pes:supervised-browser`"],
   ["plugins/pes/skills/pes-mode/worker.md", "A live-service browser action that creates, changes, deletes, or grants access is not yours to approve"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "Adaptive model routing is opt-in and bounded"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "Publish it with the **PR visual evidence** skill"],
   ["plugins/pes/skills/pes-mode/SKILL.md", "Merge or rebase conflicts → **fix-merge-conflicts**"],
   ["plugins/pes/skills/pes-mode/playbooks/babysit.md", "A conflict is either an authorized repair through"],
   ["plugins/pes/skills/babysit-pr/SKILL.md", "load `../fix-merge-conflicts/SKILL.md`"],
   ["plugins/pes/skills/pes-setup/SKILL.md", "## Native side chat and quick edit"],
+  ["plugins/pes/skills/pes-setup/SKILL.md", "Treat `# adaptive routing: on` and one `escalation target:` line as opt-in settings"],
+  ["plugins/pes/skills/pes-setup/SKILL.md", "keep them when present, and never add them during full setup"],
+  ["plugins/pes/skills/pes-mode/SKILL.md", "Contested pre-implementation decision → **deliberate**"],
+  ["plugins/pes/skills/pes-setup/SKILL.md", "deliberate participants: claudeAgent/claude-fable-5-2"],
+  ["plugins/pes/models.json", "\"role\": \"deliberate moderator\""],
   ["plugins/pes/skills/arena/SKILL.md", "No automatic model fallback"],
   ["plugins/pes/skills/swarm/SKILL.md", "No automatic model fallback"],
   ["plugins/pes/skills/interrogate/SKILL.md", "sequentially"],

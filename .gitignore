@@ -4,3 +4,8 @@
 .env
 .env.*
 node_modules/
+
+.audit/
+*.log
+*.tgz
+.pes-backups/

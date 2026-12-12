@@ -2,6 +2,8 @@
 
 **You own the design. Plan, review, verify.** Delegate implementation. Stay in the lead.
 
+> **Validate before building.** After step 1, if the task carries material product, UX, or user-flow uncertainty, run **Validate Before Building** (`../../principle-validate-before-building/SKILL.md`) before step 2: build a throwaway prototype with mock data, present it, and wait for explicit approval. Do not dispatch implementation or edit production source until approved.
+
 1. Trace the affected subsystem. Before the first edit, capture the baseline for any existing user-visible behavior you are about to change, following the **PR visual evidence** skill (`../pr-visual-evidence/SKILL.md`): record the base SHA, drive the same flow on that base, and keep the before artifact untouched.
 2. `architect` for the shape.
 3. Write the throughput checkpoint as four todo items. A dimension that genuinely does not apply (single file, no fan-out) keeps its item with `n/a: <reason>` rather than being dropped:

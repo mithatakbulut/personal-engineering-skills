@@ -1,8 +1,0 @@
-PES Progress — 50% (2/4 tasks verified)
-
-- Phase: Implementation
-- Completed: Trace live-progress helper, Reformat format() output
-- Current: Update README
-- Remaining: Independent review
-- Verification: final verification (pending)
-- Blockers: None

@@ -40,6 +40,7 @@ import { sheetPath } from "./install/sheet.mjs";
 import { acquireLock } from "./install/lock.mjs";
 import { hookDigest } from "./plugin.mjs";
 import { PRESERVED_FILES, transformText } from "./sync-upstream.mjs";
+import { checkSheet, parseSheet } from "../plugins/pes/skills/pes-setup/scripts/t3-sheet.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const PLUGIN_ROOT = join(ROOT, "plugins", "pes");
@@ -253,8 +254,23 @@ function assertPolicy(pluginRoot) {
   assert.doesNotMatch(pesMode, /replaces a stuck agent at once, without waiting for its stop/);
   assert.match(pesMode, /No automatic model fallback by default/);
   assert.match(pesMode, /# adaptive effort: on/);
+  assert.match(pesMode, /# adaptive routing: on/);
+  assert.match(pesMode, /Adaptive model routing is opt-in and bounded/);
+  assert.match(pesMode, /one fresh worker on that target per task or per PR/);
+  assert.match(pesMode, /is not an escalation trigger/);
+  assert.match(pesMode, /Record the trigger, rationale, requested and observed model and options, and the escalation count in the dispatch ledger/);
   assert.match(pesMode, /max_active_workers: 1/);
   assert.match(pesMode, /call `task_status` only when a result is needed mid-turn or to confirm terminal status and no pending child runs/);
+
+  const setup = readFileSync(join(pluginRoot, "skills/pes-setup/SKILL.md"), "utf8");
+  assert.match(setup, /Treat `# adaptive routing: on` and one `escalation target:` line as opt-in settings/);
+  assert.match(setup, /keep them when present, and never add them during full setup/);
+  assert.match(setup, /^deliberate participants: claudeAgent\/claude-fable-5-2 effort=high/m);
+  assert.match(setup, /^deliberate moderator: claudeAgent\/claude-opus-5-5 effort=high/m);
+
+  const stackPlaybook = readFileSync(join(pluginRoot, "skills/pes-mode/playbooks/autopilot-stack.md"), "utf8");
+  assert.match(stackPlaybook, /Bounded escalation/);
+  assert.match(stackPlaybook, /one escalation per PR/);
 
   const arena = readFileSync(join(pluginRoot, "skills/arena/SKILL.md"), "utf8");
   assert.doesNotMatch(arena, /Spawn all N subagents in one message/);
@@ -322,6 +338,9 @@ function assertPolicy(pluginRoot) {
   }
   assert.match(pesMode, /\*\*Supervised browser writes\.\*\*/);
   assert.match(pesMode, /Do not bypass the boundary through a terminal command, API, page script, another MCP tool, or a subagent/);
+  const validateBeforeBuilding = readFileSync(join(pluginRoot, "skills/principle-validate-before-building/SKILL.md"), "utf8");
+  assert.match(validateBeforeBuilding, /material product, UX, or user-flow uncertainty/);
+  assert.match(validateBeforeBuilding, /explicit human approval/);
   const agent = readFileSync(join(pluginRoot, "agents/pes-agent.md"), "utf8");
   assert.match(agent, /do not recursively activate `pes-mode` orchestration/);
 
@@ -422,10 +441,289 @@ test("P0 Policy: no automatic model fallback or unguarded adaptive effort", () =
   assertPolicy(PLUGIN_ROOT);
 });
 
+test("P0 Policy: adaptive routing is opt-in, bounded, and covers six documented scenarios", () => {
+  const policy = readFileSync(join(ROOT, "config", "policy.md"), "utf8");
+  for (const marker of [
+    /# adaptive routing: on/,
+    /escalation target: <providerInstanceId>\/<modelId>/,
+    /It does not enable adaptive effort/,
+    /is never replaced by another model, provider, or parent target/,
+    /The supervisor may escalate once per task or per PR/,
+    /same verified root cause/,
+    /is not an escalation trigger/,
+    /After one escalation without resolving the same root cause, stop and report a blocker/,
+    /\| Disabled or default \|/,
+    /\| Ordinary fix \|/,
+    /\| Justified escalation \|/,
+    /\| Infrastructure failure \|/,
+    /\| Unavailable target \|/,
+    /\| Exhausted budget \|/,
+    /Time to verified PR/,
+    /Review-fix rounds/,
+    /Cost and quota/,
+  ]) {
+    assert.match(policy, marker, marker.source);
+  }
+
+  const example = readFileSync(join(ROOT, "config", "models.example.md"), "utf8");
+  assert.match(example, /# adaptive routing: off/);
+  assert.match(example, /# escalation target:/);
+});
+
 test("P1 Supervised browser: the no-block principle names the external-write exception", () => {
   const principle = readFileSync(join(PLUGIN_ROOT, "skills/principle-never-block-on-the-human/SKILL.md"), "utf8");
   assert.match(principle, /A live external service action that creates, changes, deletes, or grants access is an external write/);
   assert.match(principle, /Request approval per `\.\.\/supervised-browser\/SKILL\.md`/);
+});
+
+test("P0 Validate Before Building: material product, UX, and user-flow uncertainty trigger a prototype", () => {
+  const principle = readFileSync(join(PLUGIN_ROOT, "skills/principle-validate-before-building/SKILL.md"), "utf8");
+  assert.match(principle, /^name: principle-validate-before-building$/m);
+  assert.match(principle, /material product, UX, or user-flow uncertainty/);
+  assert.match(principle, /Before implementation, assess the task\./);
+  assert.match(principle, /`\.\.\/pes-mode\/playbooks\/prototype\.md`/);
+  assert.ok(existsSync(join(PLUGIN_ROOT, "skills/pes-mode/playbooks/prototype.md")));
+  for (const trigger of [
+    /\*\*Product\*\*: which capability, scope, or tradeoff/,
+    /\*\*UX\*\*: which layout, interaction, density, or feedback/,
+    /\*\*User flow\*\*: the sequence, entry points, states, or recovery path/,
+    /the answer would change what you build/,
+    /new user-facing flow with no precedent/,
+    /competing directions that both look plausible/,
+    /acceptance depends on feel/,
+  ]) {
+    assert.match(principle, trigger, String(trigger));
+  }
+  for (const rule of [
+    /lightweight visual or interactive prototype/,
+    /throwaway and isolated from production source/,
+    /project's existing design language/,
+    /mock data/,
+    /No production code changes, backend implementation, migrations, or new dependencies/,
+    /explicit human approval/,
+    /Silence, auto-approval, a previous approval for another change/,
+    /The gate applies once per direction, not to every implementation step/,
+  ]) {
+    assert.match(principle, rule, String(rule));
+  }
+});
+
+test("P0 Validate Before Building: clear, routine, settled, and technical work skip the gate", () => {
+  const principle = readFileSync(join(PLUGIN_ROOT, "skills/principle-validate-before-building/SKILL.md"), "utf8");
+  for (const skip of [
+    /Requirements are clear enough to implement and verify/,
+    /routine bug fix, refactor, infrastructure change, or backend optimization/,
+    /uncertainty is purely technical/,
+    /Use `architect`, `arena`, or the Prototype playbook for that/,
+    /UI work with a settled direction does not/,
+    /task only touches UI without changing product direction or user flow/,
+    /When in doubt, ask whether a prototype would change the build\. If not, proceed\./,
+  ]) {
+    assert.match(principle, skip, String(skip));
+  }
+});
+
+test("P0 Validate Before Building: Feature gates implementation until explicit approval", () => {
+  const principle = readFileSync(join(PLUGIN_ROOT, "skills/principle-validate-before-building/SKILL.md"), "utf8");
+  const prototypeStep = principle.indexOf("1. Prototype per");
+  const presentStep = principle.indexOf("2. Present the proposed experience");
+  const waitStep = principle.indexOf("3. Wait for an explicit human approval");
+  const resumeStep = principle.indexOf("4. Record the approval");
+  assert.ok(prototypeStep >= 0 && prototypeStep < presentStep, "the prototype is built before it is presented");
+  assert.ok(presentStep < waitStep, "the experience is presented before approval is requested");
+  assert.ok(waitStep < resumeStep, "implementation resumes only after approval is recorded");
+
+  const feature = readFileSync(join(PLUGIN_ROOT, "skills/pes-mode/playbooks/feature.md"), "utf8");
+  const gate = feature.indexOf("Validate before building.");
+  const architect = feature.indexOf("`architect` for the shape");
+  const delegate = feature.indexOf("Delegate code-writing");
+  assert.ok(gate >= 0, "the Feature playbook names the validation gate");
+  assert.ok(gate < architect, "the validation gate runs before design work");
+  assert.ok(gate < delegate, "the validation gate runs before implementation dispatch");
+  assert.match(feature, /wait for explicit approval/);
+  assert.match(feature, /Do not dispatch implementation or edit production source until approved/);
+
+  const prototype = readFileSync(join(PLUGIN_ROOT, "skills/pes-mode/playbooks/prototype.md"), "utf8");
+  assert.match(prototype, /Validate Before Building/);
+  assert.match(prototype, /wait for explicit approval before handing the chosen direction to \*\*Feature\*\*/);
+
+  const mode = readFileSync(join(PLUGIN_ROOT, "skills/pes-mode/SKILL.md"), "utf8");
+  assert.match(mode, /Material product, UX, or user-flow uncertainty before implementation → \*\*Validate Before Building\*\*/);
+  assert.match(mode, /\*\*Validate Before Building\.\*\*/);
+
+  const noBlock = readFileSync(join(PLUGIN_ROOT, "skills/principle-never-block-on-the-human/SKILL.md"), "utf8");
+  assert.match(noBlock, /Material product, UX, or user-flow uncertainty is a product-direction gate/);
+});
+
+test("P0 Deliberate: blind reasoning, anonymous critique, and revision run in order on shared evidence", () => {
+  const skill = readFileSync(join(PLUGIN_ROOT, "skills/deliberate/SKILL.md"), "utf8");
+  assert.match(skill, /^name: deliberate$/m);
+  assert.match(skill, /^disable-model-invocation: true$/m);
+  assert.ok(PRESERVED_FILES.includes("plugins/pes/skills/deliberate/SKILL.md"), "deliberate is PES-owned, so a sync preserves it");
+
+  const frame = skill.indexOf("## Phase 1: Frame");
+  const blind = skill.indexOf("## Phase 2: Blind reasoning");
+  const critique = skill.indexOf("## Phase 3: Cross-critique");
+  const rebuttal = skill.indexOf("## Phase 4: Rebuttal and revision");
+  const synthesis = skill.indexOf("## Phase 5: Synthesis");
+  assert.ok(frame >= 0 && frame < blind, "framing precedes blind reasoning");
+  assert.ok(blind < critique, "blind responses exist before critique");
+  assert.ok(critique < rebuttal, "critique precedes rebuttal");
+  assert.ok(rebuttal < synthesis, "revisions precede synthesis");
+
+  for (const rule of [
+    /the parent's recommendation, a summary judgement, or any participant's prior answer/,
+
+    /Every participant receives the same brief in a fresh context/,
+    /Wait for every participant's blind response to be terminal before any critique is distributed/,
+    /You will not be shown other participants' answers, and no preferred conclusion exists/,
+    /anonymized claim packets — labels and claim IDs only, no model names, provider names/,
+    /participants never learn which target wrote which packet/,
+    /Do not rank authors, do not vote/,
+    /No ranking by model reputation, and no vote counts as evidence at any phase/,
+    /references?ring specific claim IDs|For each claim ID: state agreement or disagreement/,
+    /mark exactly one disposition — \*\*retained\*\*, \*\*revised\*\*, \*\*retracted\*\*, or \*\*unresolved\*\*/,
+    /Do not force concessions/,
+    /repeat cycles, circulate each author's \*\*updated\*\* position/,
+    /not the original blind packets/,
+    /using its exact command and output|with its exact command and output/,
+  ]) {
+    assert.match(skill, rule, String(rule));
+  }
+});
+
+test("P0 Deliberate: per-run model, effort, and round overrides resolve or fail before dispatch", () => {
+  const skill = readFileSync(join(PLUGIN_ROOT, "skills/deliberate/SKILL.md"), "utf8");
+  for (const rule of [
+    /gpt-6\.3 Astra medium, antigravity 4 neon medium, opus 5\.5:/,
+    /gpt-6\.3-astra high, gemini-4-neon xhigh, opus-5\.5 high --rounds 3:/,
+    /astra medium, neon medium: Is this architecture overengineered\?/,
+    /\/deliberate Should we replace our current browser harness\?/,
+    /ordinary prose containing commas or colons is never interpreted as model names/,
+    /preserved verbatim, including subsequent colons and punctuation/,
+    /Explicit descriptors \*\*replace\*\* the configured participant list/,
+    /never rewrite the model sheet or any persistent configuration/,
+    /Never silently substitute a different model, provider, or parent target/,
+    /Zero matches is an unavailable target; more than one distinct target is ambiguous/,
+    /never downgrade effort silently|Never silently substitute/,
+    /an integer from 0 to 3\. The default is 2/,
+    /Two to four participants per run/,
+    /must span at least two model families/,
+    /Precedence: explicit per-run model, effort, and round overrides > configured PES defaults > built-in defaults/,
+    /echo the resolved run/,
+  ]) {
+    assert.match(skill, rule, String(rule));
+  }
+  // The question-preservation rule is stated before the round-0 brief that consumes it.
+  assert.ok(skill.indexOf("preserved verbatim") < skill.indexOf("## Phase 2: Blind reasoning"));
+});
+
+test("P0 Deliberate: bounded convergence keeps dissent, surfaces dropouts, and writes nothing", () => {
+  const skill = readFileSync(join(PLUGIN_ROOT, "skills/deliberate/SKILL.md"), "utf8");
+  for (const rule of [
+    /participants × \(1 \+ 2 × rounds\) \+ 1/,
+    /default 2 critique\/rebuttal cycles; per-run `--rounds` up to the hard maximum of 3/,
+    /Do not silently extend the budget/,
+    /A well-supported minority position can prevail/,
+    /consensus alone cannot mark a claim supported/,
+    /an explicit no-consensus outcome when participants' final positions still diverge/,
+    /minority positions preserved/,
+    /Claim ledger|claim ledger/,
+    /statused `supported` without|status \(`supported` \/ `refuted` \/ `unverified` \/ `contested`\)/,
+    /Fewer than two participants remain|below two, stop and report an incomplete debate/,
+    /never a complete debate/,
+    /labelled incomplete coverage/,
+    /Separate fact from inference|Separate fact from inference in every section/,
+    /Do not implement automatically|never implements/,
+    /leaf, read-only/,
+    /inspect only, change no file/,
+    /no production edits, commits, pull requests, merges, deploys, or live-service writes/,
+    /Do not create worktrees simply for discussion/,
+  ]) {
+    assert.match(skill, rule, String(rule));
+  }
+  const convergence = skill.indexOf("## Convergence");
+  const synthesis = skill.indexOf("## Phase 5: Synthesis");
+  assert.ok(convergence > 0 && convergence < synthesis, "stop rules are stated before synthesis consumes them");
+  assert.match(skill, /no materially new objections and no new evidence/);
+  assert.match(skill, /cannot be resolved within scope|unresolvable/);
+});
+
+test("P1 Deliberate: participant and moderator roles validate in the model sheet", () => {
+  const models = JSON.parse(readFileSync(join(PLUGIN_ROOT, "models.json"), "utf8"));
+  const byRole = new Map(models.roles.map((r) => [r.role, r]));
+  assert.deepEqual(byRole.get("deliberate participants"), { role: "deliberate participants", tier: "panel", skill: "deliberate" });
+  assert.deepEqual(byRole.get("deliberate moderator"), { role: "deliberate moderator", tier: "judges", skill: "deliberate" });
+
+  const catalog = {
+
+    providers: [
+      {
+        providerInstanceId: "claudeAgent",
+        canRunChildTask: true,
+        models: [
+          { id: "claude-opus-5-5", options: [{ id: "effort", values: ["low", "medium", "high", "xhigh"] }] },
+          { id: "claude-fable-5-2", options: [{ id: "effort", values: ["low", "medium", "high", "xhigh"] }] },
+        ],
+      },
+      {
+        providerInstanceId: "antigravity",
+        canRunChildTask: true,
+        models: [{ id: "gemini-4-neon", options: [{ id: "thought_level", values: ["low", "medium", "high", "xhigh"] }] }],
+      },
+    ],
+  };
+  const defaults = models.tiers;
+  const ok = [
+    "deliberate participants: claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh",
+    "deliberate moderator: claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh",
+  ].join("\n");
+  assert.deepEqual(checkSheet(parseSheet(ok), { roles: models.roles, defaults, catalog, retired: models.retired }), []);
+
+  // One concrete Claude target plus inherit-parent spans one known family.
+  const oneFamily = "deliberate participants: claudeAgent/claude-opus-5-5 effort=high, inherit-parent";
+  const problems = checkSheet(parseSheet(oneFamily), { roles: models.roles, defaults, catalog, retired: models.retired });
+  assert.ok(problems.some((p) => p.includes("deliberate participants") && p.includes("at least two model families")), problems.join("; "));
+});
+
+test("P1 Deliberate: sync overlays stamp the deliberate roles without upstream drift", () => {
+  const mode = transformText(
+    "- Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.\n",
+    "skills/pes-mode/SKILL.md",
+  );
+  assert.match(mode, /Contested pre-implementation decision → \*\*deliberate\*\*/);
+  assert.match(mode, /never auto-route routine work/);
+
+  const help = transformText(
+    "| Get several attempts at one brief, merged into the best one | [`/arena`](../arena/SKILL.md) |\n",
+    "skills/pes-help/SKILL.md",
+  );
+  assert.match(help, /\[`\/deliberate`\]\(\.\.\/deliberate\/SKILL\.md\)/);
+
+  const setup = transformText(
+    "interrogate reviewers: claudeAgent/claude-fable-5-2 effort=high, claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh\nsession hook: on\n",
+    "skills/pes-setup/SKILL.md",
+  );
+  assert.match(setup, /^deliberate participants: claudeAgent\/claude-fable-5-2 effort=high/m);
+  assert.match(setup, /^deliberate moderator: claudeAgent\/claude-opus-5-5 effort=high/m);
+
+  const modelsIn = [
+    "{",
+    '  "tiers": { "default": "claudeAgent/claude-opus-5-5 effort=xhigh" },',
+    '  "roles": [',
+    '    { "role": "arena runners", "tier": "panel", "skill": "arena" },',
+    '    { "role": "interrogate reviewers", "tier": "panel", "skill": "interrogate" }',
+    "  ],",
+    '  "retired": []',
+    "}",
+    "",
+  ].join("\n");
+  const modelsOut = transformText(modelsIn, "models.json");
+  const parsed = JSON.parse(modelsOut);
+  assert.deepEqual(parsed.roles.at(-2), { role: "deliberate participants", tier: "panel", skill: "deliberate" });
+  assert.deepEqual(parsed.roles.at(-1), { role: "deliberate moderator", tier: "judges", skill: "deliberate" });
+  assert.match(modelsOut, /^ {4}\{ "role": "deliberate participants", "tier": "panel", "skill": "deliberate" \},$/m);
+  assert.equal(transformText(modelsOut, "models.json"), modelsOut, "the models.json overlay is idempotent");
 });
 
 test("P0 Conflict stages: cherry-pick keeps the real base in stage 1", async () => {
@@ -516,10 +814,37 @@ test("P1 Sync: transformText applies PES policy to pristine upstream inputs", ()
   assert.match(transformText("\n## Playbooks\n", "skills/pes-mode/SKILL.md"), /## Live progress/);
   assert.match(mode, /mid-turn or to confirm terminal status and no pending child runs/);
   assert.match(mode, /\*\*Supervised browser writes\.\*\*/);
+  assert.match(mode, /Material product, UX, or user-flow uncertainty before implementation/);
+  assert.match(mode, /\*\*Validate Before Building\.\*\*/);
+
+  const feature = transformText(
+    upstreamFile("plugins/pstack/skills/poteto-mode/playbooks/feature.md"),
+    "skills/pes-mode/playbooks/feature.md",
+  );
+  assert.match(feature, /Validate before building\./);
+  assert.match(feature, /Do not dispatch implementation or edit production source until approved/);
+
+  const prototype = transformText(
+    "6. Present alternatives, tradeoffs, and a recommendation. The output is the decision plus the throwaway artifact, not shippable code. Hand the chosen direction to **Feature** (or `architect` for the shape) for the real build.\n",
+    "skills/pes-mode/playbooks/prototype.md",
+  );
+  assert.match(prototype, /wait for explicit approval before handing the chosen direction/);
+
+  const experience = transformText(
+    "- Prototype before committing (design decisions are cheaper in throwaway HTML than production code)\n",
+    "skills/principle-experience-first/SKILL.md",
+  );
+  assert.match(experience, /principle-validate-before-building/);
 
   const worker = transformText(upstreamFile("plugins/pstack/skills/poteto-mode/worker.md"), "skills/pes-mode/worker.md");
   assert.match(worker, /A live-service browser action that creates, changes, deletes, or grants access is not yours to approve/);
   assert.match(worker, /Never request approval yourself and never perform it/);
+
+  assert.equal(transformText("# Poteto help\n\nBody\n", "skills/pes-help/SKILL.md"), "# PES Help\n\nBody\n");
+  assert.match(
+    transformText("- Skill names differ by harness: `/pes:pes-mode` on Claude Code, `$pes:pes-mode` on Codex, and `/pes-mode` on Kiro.\n", "skills/pes-help/SKILL.md"),
+    /`\/pes-mode` on Antigravity and Kiro/,
+  );
 
   const noBlock = transformText(
     "- Irreversible actions (force-push, delete production data, send external messages) still require confirmation.\n",
@@ -527,6 +852,12 @@ test("P1 Sync: transformText applies PES policy to pristine upstream inputs", ()
   );
   assert.match(noBlock, /is an external write even when the service could undo it/);
   assert.match(noBlock, /Request approval per `\.\.\/supervised-browser\/SKILL\.md`/);
+  const productGate = transformText(
+    "- Product direction comes from the human. Execution should not block.\n",
+    "skills/principle-never-block-on-the-human/SKILL.md",
+  );
+  assert.match(productGate, /product-direction gate/);
+  assert.match(productGate, /principle-validate-before-building/);
 });
 
 test("P1 Sync: full regeneration preserves policy overlays, attribution, and standalone licenses", async () => {
@@ -620,8 +951,12 @@ test("P1 Sync: full regeneration preserves policy overlays, attribution, and sta
     const manifests = ["antigravity", "claude", "codex"].map((host) => JSON.parse(read(`.${host}-plugin/plugin.json`)));    for (const manifest of manifests) {
       assert.equal(manifest.name, "pes");
       assert.equal(manifest.author.name, "PES Maintainers");
-      assert.equal(manifest.description, "PES is a derivative distribution for T3 Code built on pstack, t3-pstack, and selected tstack skills.");
+      assert.equal(manifest.description, "Structured engineering workflows for AI coding agents: plan, implement, independently review, verify, and deliver software changes.");
     }
+    assert.deepEqual(manifests[1].keywords, manifests[2].keywords);
+    assert.ok(manifests[1].keywords.includes("ai-coding-agents"));
+    assert.ok(!manifests[1].keywords.includes("parallel-agents"));
+    assert.equal(manifests[2].interface.shortDescription, "Plan, implement, independently review, verify, and deliver software changes.");
     const marketplace = JSON.parse(readFileSync(join(checkout, ".claude-plugin/marketplace.json"), "utf8"));
     assert.equal(marketplace.owner.name, "PES Maintainers");
     assert.equal(marketplace.plugins[0].version, readFileSync(join(checkout, "VERSION"), "utf8").trim());
@@ -683,9 +1018,16 @@ test("Distribution identity: manifests and notices name PES Maintainers and keep
   const marketplace = JSON.parse(readFileSync(join(ROOT, ".claude-plugin/marketplace.json"), "utf8"));
   assert.equal(marketplace.owner.name, "PES Maintainers");
   assert.equal(marketplace.plugins[0].version, readFileSync(join(ROOT, "VERSION"), "utf8").trim());
-  for (const plugin of marketplace.plugins) assert.equal(plugin.description.startsWith("PES is a derivative distribution"), true);
+  const canonical = JSON.parse(readFileSync(join(PLUGIN_ROOT, ".claude-plugin/plugin.json"), "utf8"));
+  for (const plugin of marketplace.plugins) assert.equal(plugin.description, canonical.description);
+  assert.equal(marketplace.description, canonical.description);
   const agents = JSON.parse(readFileSync(join(ROOT, ".agents/plugins/marketplace.json"), "utf8"));
   assert.equal(agents.name, "pes");
+  assert.equal(agents.interface.displayName, "Personal Engineering Skills (PES)");
+  assert.equal(
+    readFileSync(join(PLUGIN_ROOT, "skills/pes-help/SKILL.md"), "utf8").includes("\n# PES Help\n"),
+    true,
+  );
   assert.deepEqual(
     agents.plugins.map(({ name, source }) => [name, source.path]),
     [["pes", "./plugins/pes"]],
@@ -694,6 +1036,7 @@ test("Distribution identity: manifests and notices name PES Maintainers and keep
     const data = JSON.parse(readFileSync(join(PLUGIN_ROOT, `.${host}-plugin/plugin.json`), "utf8"));
     assert.equal(data.author.name, "PES Maintainers", host);
     assert.equal(data.repository, "https://github.com/mithatakbulut/personal-engineering-skills", host);
+    assert.equal(data.homepage, "https://mithatakbulut.com/pes", host);
     if (host === "codex") assert.equal(data.interface.developerName, "PES Maintainers");
   }
   const notice = readFileSync(join(ROOT, "THIRD_PARTY_NOTICES.md"), "utf8");
@@ -711,6 +1054,10 @@ test("Release validation rejects damaged licenses, attribution, and links", asyn
       "LICENSE-thermos",
       "THIRD_PARTY_NOTICES.md",
       "README.md",
+      "CONTRIBUTING.md",
+      "SECURITY.md",
+      "CHANGELOG.md",
+      "package.json",
       "VERSION",
       "upstream.lock.yaml",
       "config",
@@ -721,6 +1068,7 @@ test("Release validation rejects damaged licenses, attribution, and links", asyn
       "vendor",
       "tools/sync-upstream.mjs",
       "tools/validate-pes.mjs",
+      "tools/install.mjs",
     ]) {
       cpSync(join(ROOT, path), join(tmp, path), { recursive: true });
     }
@@ -739,6 +1087,7 @@ test("Release validation rejects damaged licenses, attribution, and links", asyn
     rmSync(join(tmp, "plugins/pes/assets/pes-icon.png"));
     rmSync(join(tmp, "plugins/pes/agents/pes-agent.md"));
     rmSync(join(tmp, "plugins/pes/hooks/session-start.ps1"));
+    writeFileSync(join(tmp, "docs", "personal-path.md"), "See /Users/example-user/project for details.\n");
     let error;
     try {
       validate();
@@ -755,6 +1104,7 @@ test("Release validation rejects damaged licenses, attribution, and links", asyn
       "missing file ./assets/pes-icon.png",
       "missing file ./agents/pes-agent.md",
       "missing file hooks/session-start.ps1",
+      "docs/personal-path.md: personal absolute path /Users/example-user",
     ]) {
       assert.ok(error.stderr.includes(message), `${message}\n${error.stderr}`);
     }
