@@ -13,6 +13,8 @@
 //   node tools/learn-queue.mjs set-status --queue <file> --id <id>
 //     --status accepted|rejected|deferred|superseded [--commit <sha>] [--eval "..."] [--superseded-by <id>]
 //
+// The duplicate guard is lexical (exact normalized title|target, or >=0.8 title-token similarity on the same target), not semantic: a human decides borderline repeats; the guard stops accidental re-asks, it is not a trust boundary. Evidence ids are operator-supplied thread refs; existence is not verified against a thread store.
+//
 // A proposal whose normalized title+target matches a rejected entry is refused
 // unless --new-evidence carries at least one thread id not in the rejected
 // entry's evidence (meaningful new evidence, not a re-ask).
@@ -119,7 +121,9 @@ export function setStatus(path, id, status, { commit = null, evalText = null, su
   const e = entries[i];
   if (!TRANSITIONS[e.status]?.includes(status)) throw new Error(`invalid transition ${e.status} -> ${status} for ${id}`);
   if (status === "accepted" && !commit && !e.implementation_commit) throw new Error("accepted requires --commit <implementation-sha>");
+  if (commit && !/^[0-9a-f]{7,40}$/i.test(commit)) throw new Error("--commit must be a 7-40 char hex SHA");
   if (status === "superseded" && !supersededBy) throw new Error("superseded requires --superseded-by <proposal-id>");
+  if (supersededBy && !entries.some(x => x.id === supersededBy)) throw new Error(`superseded-by proposal not found: ${supersededBy}`);
   e.status = status;
   if (commit) e.implementation_commit = commit;
   if (supersededBy) e.superseded_by = supersededBy;
@@ -128,7 +132,7 @@ export function setStatus(path, id, status, { commit = null, evalText = null, su
   e.decided_at = new Date().toISOString();
   // rewrite whole queue atomically (small operator-owned file)
   const tmp = `${path}.${process.pid}.${Math.random().toString(36).slice(2, 10)}.tmp`;
-  writeFileSync(tmp, entries.map(x => JSON.stringify(x)).join("\n") + "\n");
+  writeFileSync(tmp, entries.map(x => JSON.stringify(x)).join("\n") + "\n", { mode: 0o600 });
   renameSync(tmp, path);
   return e;
 }
@@ -153,12 +157,14 @@ if (isMain) {
     const a = args(); const cmd = process.argv[2]; const queue = last(a, "queue");
     if (!queue) throw new Error("--queue <file> required");
     if (cmd === "add") {
-      const e = addProposal(queue, {
+      const releaseAdd = acquireLock(queue);
+      let e;
+      try { e = addProposal(queue, {
         title: last(a, "title"), target: last(a, "target"), change: last(a, "change"),
         evidence: a.evidence || [], confidence: last(a, "confidence"),
         frequency: last(a, "frequency"), denominator: last(a, "denominator"),
         overlap: last(a, "overlap"), benefit: last(a, "benefit"), metric: last(a, "metric"),
-      }, { newEvidence: a["new-evidence"] || [] });
+      }, { newEvidence: a["new-evidence"] || [] }); } finally { releaseAdd(); }
       console.log(JSON.stringify({ added: e.id, status: e.status }));
     } else if (cmd === "list") {
       const st = last(a, "status");
@@ -175,6 +181,6 @@ if (isMain) {
         const e = setStatus(queue, last(a, "id"), last(a, "status"), { commit: last(a, "commit"), evalText: last(a, "eval"), supersededBy: last(a, "superseded-by") });
         console.log(JSON.stringify({ id: e.id, status: e.status }));
       } finally { release(); }
-    } else throw new Error("commands: add | list | set-status");
+    } else throw new Error("commands: add | list | set-status | evaluate");
   } catch (e) { console.error("learn-queue: " + e.message); process.exit(2); }
 }

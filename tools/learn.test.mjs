@@ -86,6 +86,7 @@ test("scan is oldest-first, composite-cursor, idempotent, crash-safe cursor", ()
   const r3 = scan({ dbPath, statePath, outDir, limit: 10, config: cfg });
   // active thread t-d-active defers WITHOUT consuming: cursor stops before it
   assert.equal(r3.cursor.thread_id, "t-c");
+  assert.equal(r3.deferred?.thread_id, "t-d-active");
   assert.equal(readdirSync(outDir).length, 2);
   assert.ok(!readdirSync(outDir).some(f => f.includes("t-d-active")));
 

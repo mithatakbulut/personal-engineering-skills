@@ -106,20 +106,23 @@ export function atomicWrite(path, content) {
 }
 
 export function markMined(statePath, digestFile) {
-  const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : {};
-  state.mined_digests = [...new Set([...(state.mined_digests || []), digestFile])];
-  atomicWrite(statePath, JSON.stringify(state, null, 1) + "\n");
-  return state.mined_digests.length;
+  mkdirSync(join(statePath, ".."), { recursive: true, mode: 0o700 });
+  const release = acquireStateLock(statePath);
+  try {
+    const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : {};
+    state.mined_digests = [...new Set([...(state.mined_digests || []), digestFile])];
+    atomicWrite(statePath, JSON.stringify(state, null, 1) + "\n");
+    return state.mined_digests.length;
+  } finally { release(); }
 }
 
 export function scan({ dbPath, statePath, outDir, limit = 50, config }) {
   if (!Number.isInteger(limit) || limit < 1) limit = 50;
   mkdirSync(outDir, { recursive: true, mode: 0o700 });
   mkdirSync(join(statePath, ".."), { recursive: true, mode: 0o700 });
+  const release = acquireStateLock(statePath);
   let state = { cursor_updated_at: null, cursor_thread_id: null, runs: 0 };
   if (existsSync(statePath)) state = { ...state, ...JSON.parse(readFileSync(statePath, "utf8")) };
-
-  const release = acquireStateLock(statePath);
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     const scope = config.allowedProjects.includes("*") ? null : new Set(config.allowedProjects);
@@ -145,7 +148,7 @@ export function scan({ dbPath, statePath, outDir, limit = 50, config }) {
     const ACTIVE = new Set(["queued", "preparing", "starting", "running", "waiting"]);
     const TERMINAL = new Set(["completed", "failed", "interrupted", "cancelled"]);
 
-    let processed = 0, skipped = 0, redactions = 0, last = null;
+    let processed = 0, skipped = 0, redactions = 0, last = null, deferred = null;
     const quarantine = [];
     for (const row of rows) {
       if (processed + skipped >= limit) break;
@@ -155,8 +158,7 @@ export function scan({ dbPath, statePath, outDir, limit = 50, config }) {
       if (payload.lineage?.relationshipToParent === "subagent" || payload.delegatedFrom) { last = row; continue; }
       if (payload.guestShare) { last = row; continue; } // shared/private thread: permanently excluded, consumed deterministically
       const runStatuses = runStmt.all(row.thread_id).map(r => r.status);
-      if (runStatuses.some(s => ACTIVE.has(s))) break; // unfinished: defer WITHOUT consuming; cursor stops before this thread
-      if (runStatuses.length && !runStatuses.some(s => TERMINAL.has(s))) break; // no terminal run yet: defer unconsumed
+      if (runStatuses.some(s => !TERMINAL.has(s))) { deferred = { thread_id: row.thread_id, statuses: runStatuses }; break; } // unfinished (active or unknown status): defer WITHOUT consuming; cursor stops before this thread
       const human = [], assistant = [];
       for (const m of msgStmt.all(row.thread_id)) {
         let p;
@@ -198,7 +200,7 @@ export function scan({ dbPath, statePath, outDir, limit = 50, config }) {
       newState = { ...state, cursor_updated_at: last.updated_at, cursor_thread_id: last.thread_id, runs: (state.runs || 0) + 1, last_run_at: new Date().toISOString(), redactions: (state.redactions || 0) + redactions, quarantine: [...(state.quarantine || []), ...quarantine] };
       atomicWrite(statePath, JSON.stringify(newState, null, 1) + "\n");
     }
-    return { processed, skipped_existing: skipped, redactions, quarantined: quarantine.length, cursor: newState.cursor_updated_at ? { updated_at: newState.cursor_updated_at, thread_id: newState.cursor_thread_id } : null };
+    return { processed, skipped_existing: skipped, redactions, quarantined: quarantine.length, deferred, cursor: newState.cursor_updated_at ? { updated_at: newState.cursor_updated_at, thread_id: newState.cursor_thread_id } : null };
   } finally { db.close(); release(); }
 }
 

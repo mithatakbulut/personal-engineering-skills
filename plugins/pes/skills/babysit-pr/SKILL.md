@@ -142,10 +142,14 @@ owner/repo#123 when green"). A pronoun ("merge it"), a general "babysit it", a
 past authorization, unattended mode, or "going to bed" does not authorize
 merging. In your first reply of the mode, quote the authorization sentence and
 state the resolved repo, PR number, and current head SHA for each covered PR;
-anything not named stays in the default stop-at-ready behavior. The authorization
-binds to that head SHA: any push after authorization (by anyone) invalidates
-it for the new head. Stop before merging and ask for fresh authorization naming
-the new head; a fresh green run on a new head never launders an old sentence.
+anything not named stays in the default stop-at-ready behavior. If the user did
+not name the SHA themselves, your stated SHA is a proposal: an unattended
+"merge when green" (user away) does not merge until the user confirms that SHA
+or names a head; stop at ready and report instead. A user-confirmed or
+user-named SHA binds the authorization to that head: any push after it (by
+anyone) invalidates it for the new head. Stop before merging and ask for fresh
+authorization naming the new head; a fresh green run on a new head never
+launders an old sentence.
 
 In this mode, after the merge gate passes on the latest head:
 
