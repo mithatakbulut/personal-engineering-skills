@@ -23,7 +23,29 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, statSync, unlinkSync } from "node:fs";
+
+export function acquireStateLock(statePath) {
+  const lock = statePath + ".lock";
+  try {
+    writeFileSync(lock, `${process.pid}\n${new Date().toISOString()}\n`, { flag: "wx", mode: 0o600 });
+  } catch (e) {
+    if (e.code === "EEXIST") {
+      const ageMs = Date.now() - statSync(lock).mtimeMs;
+      if (ageMs < 10 * 60 * 1000) throw new Error(`learning state locked by another run (${lock}); refusing concurrent scan`);
+      unlinkSync(lock);
+      return acquireStateLock(statePath);
+    }
+    throw e;
+  }
+  return () => { try { unlinkSync(lock); } catch {} };
+}
+
+export function checkProvider(config, provider) {
+  if (!provider || typeof provider !== "string" || !provider.trim()) return { ok: false, reason: "provider not established (fail closed)" };
+  if (!config.inferenceProviders?.includes(provider)) return { ok: false, reason: `provider ${provider} not in authorized inferenceProviders` };
+  return { ok: true, reason: `provider ${provider} authorized` };
+}
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -97,6 +119,7 @@ export function scan({ dbPath, statePath, outDir, limit = 50, config }) {
   let state = { cursor_updated_at: null, cursor_thread_id: null, runs: 0 };
   if (existsSync(statePath)) state = { ...state, ...JSON.parse(readFileSync(statePath, "utf8")) };
 
+  const release = acquireStateLock(statePath);
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     const scope = config.allowedProjects.includes("*") ? null : new Set(config.allowedProjects);
@@ -118,6 +141,9 @@ export function scan({ dbPath, statePath, outDir, limit = 50, config }) {
       SELECT role, created_at, payload_json FROM orchestration_v2_projection_messages
       WHERE thread_id = ? ORDER BY created_at ASC, message_id ASC
     `);
+    const runStmt = db.prepare(`SELECT status FROM orchestration_v2_projection_runs WHERE thread_id = ?`);
+    const ACTIVE = new Set(["queued", "preparing", "starting", "running", "waiting"]);
+    const TERMINAL = new Set(["completed", "failed", "interrupted", "cancelled"]);
 
     let processed = 0, skipped = 0, redactions = 0, last = null;
     const quarantine = [];
@@ -127,6 +153,10 @@ export function scan({ dbPath, statePath, outDir, limit = 50, config }) {
       try { payload = JSON.parse(row.payload_json || "{}"); }
       catch (e) { quarantine.push({ thread_id: row.thread_id, error: String(e.message).slice(0, 120) }); last = row; continue; }
       if (payload.lineage?.relationshipToParent === "subagent" || payload.delegatedFrom) { last = row; continue; }
+      if (payload.guestShare) { last = row; continue; } // shared/private thread: permanently excluded, consumed deterministically
+      const runStatuses = runStmt.all(row.thread_id).map(r => r.status);
+      if (runStatuses.some(s => ACTIVE.has(s))) break; // unfinished: defer WITHOUT consuming; cursor stops before this thread
+      if (runStatuses.length && !runStatuses.some(s => TERMINAL.has(s))) break; // no terminal run yet: defer unconsumed
       const human = [], assistant = [];
       for (const m of msgStmt.all(row.thread_id)) {
         let p;
@@ -169,12 +199,19 @@ export function scan({ dbPath, statePath, outDir, limit = 50, config }) {
       atomicWrite(statePath, JSON.stringify(newState, null, 1) + "\n");
     }
     return { processed, skipped_existing: skipped, redactions, quarantined: quarantine.length, cursor: newState.cursor_updated_at ? { updated_at: newState.cursor_updated_at, thread_id: newState.cursor_thread_id } : null };
-  } finally { db.close(); }
+  } finally { db.close(); release(); }
 }
 
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop());
 if (isMain) {
   try {
+    if (process.argv.includes("check-provider")) {
+      const configPath = arg("config", join(homedir(), ".config/pes/learning.json"));
+      const config = loadConfig(configPath);
+      const r = checkProvider(config, arg("provider"));
+      console.log(JSON.stringify(r));
+      process.exit(r.ok ? 0 : 2);
+    }
     if (process.argv.includes("mark-mined")) {
       const statePath = arg("state", join(homedir(), ".config/pes/learning-state.json"));
       const file = arg("file");

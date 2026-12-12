@@ -9,6 +9,7 @@
 //     --confidence high|medium|low --frequency "3/120 new threads" --denominator "120 new threads"
 //     --overlap "none" --benefit "..." --metric "..."
 //   node tools/learn-queue.mjs list --queue <file> [--status proposed]
+//   node tools/learn-queue.mjs evaluate --queue <file> --id <id> --result "..."   (append evaluation, status unchanged)
 //   node tools/learn-queue.mjs set-status --queue <file> --id <id>
 //     --status accepted|rejected|deferred|superseded [--commit <sha>] [--eval "..."] [--superseded-by <id>]
 //
@@ -16,7 +17,23 @@
 // unless --new-evidence carries at least one thread id not in the rejected
 // entry's evidence (meaningful new evidence, not a re-ask).
 
-import { existsSync, readFileSync, appendFileSync, writeFileSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, appendFileSync, writeFileSync, renameSync, statSync, unlinkSync } from "node:fs";
+
+export function acquireLock(path) {
+  const lock = path + ".lock";
+  try {
+    writeFileSync(lock, `${process.pid}\n${new Date().toISOString()}\n`, { flag: "wx", mode: 0o600 });
+  } catch (e) {
+    if (e.code === "EEXIST") {
+      const ageMs = Date.now() - statSync(lock).mtimeMs;
+      if (ageMs < 10 * 60 * 1000) throw new Error(`queue locked by another run (${lock}, ${Math.round(ageMs / 1000)}s old); refusing concurrent write`);
+      unlinkSync(lock); // stale lock from a crashed run
+      return acquireLock(path);
+    }
+    throw e;
+  }
+  return () => { try { unlinkSync(lock); } catch {} };
+}
 import { createHash } from "node:crypto";
 
 export const STATUSES = ["proposed", "accepted", "rejected", "deferred", "superseded"];
@@ -52,6 +69,18 @@ export function validateProposal(p) {
   return p;
 }
 
+export function evaluateProposal(path, id, text) {
+  if (typeof text !== "string" || !text.trim()) throw new Error("evaluation text required");
+  const entries = readQueue(path);
+  const e = entries.find(x => x.id === id);
+  if (!e) throw new Error(`proposal not found: ${id}`);
+  e.evaluation_results.push({ at: new Date().toISOString(), text: text.trim() });
+  const tmp = `${path}.${process.pid}.${Math.random().toString(36).slice(2, 10)}.tmp`;
+  writeFileSync(tmp, entries.map(x => JSON.stringify(x)).join("\n") + "\n", { mode: 0o600 });
+  renameSync(tmp, path);
+  return e; // status intentionally unchanged
+}
+
 export function addProposal(path, p, { newEvidence = [] } = {}) {
   validateProposal(p);
   const entries = readQueue(path);
@@ -70,7 +99,7 @@ export function addProposal(path, p, { newEvidence = [] } = {}) {
     implementation_commit: null, evaluation_results: [],
     ...(newEvidence.length ? { new_evidence_thread_ids: newEvidence } : {}),
   };
-  appendFileSync(path, JSON.stringify(entry) + "\n");
+  appendFileSync(path, JSON.stringify(entry) + "\n", { mode: 0o600 });
   return entry;
 }
 
@@ -134,9 +163,18 @@ if (isMain) {
     } else if (cmd === "list") {
       const st = last(a, "status");
       console.log(JSON.stringify(readQueue(queue).filter(e => !st || e.status === st), null, 1));
+    } else if (cmd === "evaluate") {
+      const release = acquireLock(queue);
+      try {
+        const e = evaluateProposal(queue, last(a, "id"), last(a, "result") || last(a, "eval"));
+        console.log(JSON.stringify({ id: e.id, status: e.status, evaluations: e.evaluation_results.length }));
+      } finally { release(); }
     } else if (cmd === "set-status") {
-      const e = setStatus(queue, last(a, "id"), last(a, "status"), { commit: last(a, "commit"), evalText: last(a, "eval"), supersededBy: last(a, "superseded-by") });
-      console.log(JSON.stringify({ id: e.id, status: e.status }));
+      const release = acquireLock(queue);
+      try {
+        const e = setStatus(queue, last(a, "id"), last(a, "status"), { commit: last(a, "commit"), evalText: last(a, "eval"), supersededBy: last(a, "superseded-by") });
+        console.log(JSON.stringify({ id: e.id, status: e.status }));
+      } finally { release(); }
     } else throw new Error("commands: add | list | set-status");
   } catch (e) { console.error("learn-queue: " + e.message); process.exit(2); }
 }

@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { redact, isInjected, scan, loadConfig } from "./learn-scan.mjs";
-import { addProposal, readQueue, setStatus } from "./learn-queue.mjs";
+import { redact, isInjected, scan, loadConfig, checkProvider, acquireStateLock } from "./learn-scan.mjs";
+import { addProposal, readQueue, setStatus, evaluateProposal } from "./learn-queue.mjs";
 import { scanText, scanPath } from "./scan-secrets.mjs";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "pes-learn-"));
@@ -17,13 +17,16 @@ function fixtureDb(path) {
     CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, title TEXT, workspace_root TEXT, scripts_json TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT);
     CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, default_provider TEXT, runtime_mode TEXT, interaction_mode TEXT, active_provider_thread_id TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
     CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, node_id TEXT, role TEXT, streaming INT, created_at TEXT, updated_at TEXT, payload_json TEXT, search_text TEXT);
+    CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INT, provider TEXT, status TEXT, requested_at TEXT, completed_at TEXT, payload_json TEXT, provider_instance_id TEXT);
   `);
   db.prepare("INSERT INTO projection_projects VALUES ('p1','attest','/tmp/x','[]','2026-01-01','2026-01-01',NULL)").run();
   const payload = (tid, human) => JSON.stringify({
     title: "t", lineage: {}, modelSelection: { model: "m1" },
   });
   let i = 0;
-  const mk = (tid, updated, humanText) => {
+  const mk = (tid, updated, humanText, runStatus = "completed") => {
+    db.prepare("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?,?,?,?,?)")
+      .run("r-" + tid, tid, 1, "opencode", runStatus, updated, updated, "{}", "opencode");
     db.prepare("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
       .run(tid, "p1", "Thread " + tid, "opencode", "full-access", "default", null, updated, updated, null, null, payload(tid));
     db.prepare("INSERT INTO orchestration_v2_projection_messages VALUES (?,?,?,?,?,?,?,?,?,?)")
@@ -36,6 +39,7 @@ function fixtureDb(path) {
   mk("t-b", "2026-12-01T10:00:00Z", "second arrived, processed later");
   mk("t-a", "2026-12-01T10:00:00Z", "first by thread id at same ts");
   mk("t-c", "2026-12-02T10:00:00Z", "# AGENTS.md instructions injected should be skipped");
+  mk("t-d-active", "2026-12-03T10:00:00Z", "still running, must defer unconsumed", "running");
   db.close();
 }
 
@@ -80,8 +84,10 @@ test("scan is oldest-first, composite-cursor, idempotent, crash-safe cursor", ()
 
   // Drain rest: injected-only thread produces no digest but cursor still advances past it.
   const r3 = scan({ dbPath, statePath, outDir, limit: 10, config: cfg });
+  // active thread t-d-active defers WITHOUT consuming: cursor stops before it
   assert.equal(r3.cursor.thread_id, "t-c");
   assert.equal(readdirSync(outDir).length, 2);
+  assert.ok(!readdirSync(outDir).some(f => f.includes("t-d-active")));
 
   // Fresh state, full drain in one batch: identical digests (idempotent by hash name).
   const state2 = join(d, "state2.json"), out2 = join(d, "digests2");
@@ -127,6 +133,32 @@ test("scan-secrets reports pattern names without values", () => {
   assert.match(hits[0], /github-token/);
   assert.ok(!hits[0].includes("ghp_1234"));
   assert.deepEqual(scanText("nothing secret here"), []);
+});
+
+test("evaluate appends without changing status, repeatedly", () => {
+  const q = join(tmp(), "q.jsonl");
+  const e = addProposal(q, { title: "T", target: "x", change: "y", evidence: ["t1:2026-12-01:s"], confidence: "medium", frequency: "1/1", denominator: "1", overlap: "none", benefit: "b", metric: "m" });
+  const a = evaluateProposal(q, e.id, "first look: no signal yet");
+  assert.equal(a.status, "proposed"); assert.equal(a.evaluation_results.length, 1);
+  const b = evaluateProposal(q, e.id, "second look: improved");
+  assert.equal(b.status, "proposed"); assert.equal(b.evaluation_results.length, 2);
+  assert.throws(() => evaluateProposal(q, e.id, "  "), /required/);
+});
+
+test("checkProvider fails closed", () => {
+  const cfg = { inferenceProviders: ["opencode"] };
+  assert.equal(checkProvider(cfg, "opencode").ok, true);
+  assert.equal(checkProvider(cfg, "evil").ok, false);
+  assert.equal(checkProvider(cfg, null).ok, false);
+  assert.equal(checkProvider(cfg, "").ok, false);
+});
+
+test("state lock refuses a concurrent scan", () => {
+  const d = tmp(); const statePath = join(d, "state.json");
+  const release = acquireStateLock(statePath);
+  assert.throws(() => acquireStateLock(statePath), /locked/);
+  release();
+  const r2 = acquireStateLock(statePath); r2();
 });
 
 test("preflight runs report-only on a temp repo", () => {

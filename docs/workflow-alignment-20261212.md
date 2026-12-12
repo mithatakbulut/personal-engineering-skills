@@ -50,9 +50,31 @@ terminal status).
 ## Verification
 
 - `node tools/validate-pes.mjs` — PASS (72 skills).
-- `node --test tools/learn.test.mjs` — 7/7 (cursor order, idempotency,
-  redaction, authz refusal, queue lifecycle + rejected-duplicate guard,
-  secret scan, preflight smoke).
+- `node --test tools/learn.test.mjs` — 11/11 (cursor order, idempotency,
+  active-thread deferral without consumption, provider fail-closed check,
+  state lock contention, queue lifecycle + duplicate guards, multiple
+  evaluations without status change, secret scan incl. directory walk,
+  preflight smoke).
+- Pre-merge hardening (independent review round 2): merge authorization
+  bound to repo#PR + head SHA (later pushes invalidate; pronoun examples
+  removed); waiver scoped to PR+head; deploy step must be named verbatim
+  by the user; extraction cursor separated from mined-digest ledger;
+  queue transitions constrained (accepted requires commit).
+
+## First incremental learning cycle (real run, 2026-12-12)
+
+- Baseline cursor set to the Phase 1/2 research cutoff
+  (`2026-12-12T03:23:42.571Z`, last in-scope thread then); earlier smoke
+  digests discarded as already-researched.
+- Provider verified fail-closed (`acpRegistry_omp` authorized; unknown
+  provider exits 2) before any digest was read.
+- Extraction over the post-baseline window found exactly 1 eligible
+  thread; it was analyzed, marked mined, and produced **0 new proposals**
+  (its patterns were already covered by this PR). Report:
+  `~/.config/pes/learning-report-20261212.md`; queue:
+  `~/.config/pes/proposals.jsonl` (created empty, 0600).
+- Weekly schedules (canonical checkout paths, report/proposal-only):
+  janitor + learning, both stopping cleanly until this PR merges.
 - `node --test plugins/pes/skills/pr-visual-evidence/scripts/evidence.test.mjs` — 21/21.
 - `node --test tools/test-hardening.mjs` — 81 pass, 2 fail. Both failures
   reproduce identically on clean `main` (P0 rollback single-path + Kiro);
