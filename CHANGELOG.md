@@ -2,7 +2,8 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, minor versions may change behavior.
 
-## [0.1.0] - Unreleased
+## [0.2.0] - Unreleased
+
 
 Initial public release.
 
@@ -39,4 +40,5 @@ Initial public release.
 - `executedModel` is reported on Codex and is unknown on Antigravity and OpenCode. Accepted reasoning options are echoed by T3, not independently attested.
 - Live provider behavior has not been re-verified for this release; structural, installer, and regeneration checks are the recorded evidence.
 - Branch protection, secret scanning, push protection, and private vulnerability reporting require owner action after the repository becomes public.
-- The Codex marketplace pin expects a `v0.1.0` tag. Create the tag before announcing the release.
+- The Codex marketplace pin expects a `v0.2.0` tag. Create the tag before announcing the release.
+

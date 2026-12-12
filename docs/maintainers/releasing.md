@@ -25,8 +25,8 @@ Before the first public release, the owner must complete these repository action
 - [ ] Decide how to address personal paths, a provider profile identifier, and author email addresses in Git history before publication. Removing files from the current tree does not remove them from history. Any history rewrite or force-push requires separate authorization.
 - [ ] Inspect the remaining private PR attachments and Actions logs for sensitive information.
 - [ ] Make the repository public.
-- [ ] Create the tag `v0.1.0` on the reviewed `main` commit and push it.
-- [ ] Publish release notes from [CHANGELOG.md](../../CHANGELOG.md), titled `v0.1.0: Initial public release`.
+- [x] Create the tag `v0.1.0` on the reviewed `main` commit and push it.
+- [ ] Publish release notes from [CHANGELOG.md](../../CHANGELOG.md), titled `v0.2.0: Initial public release`.
 - [ ] Set the repository description: *Structured engineering workflows for AI coding agents — plan, implement, independently review, verify, and deliver software changes.*
 - [ ] Set the homepage to `https://mithatakbulut.com/pes`.
 - [ ] Add topics: `ai-coding-agents`, `code-review`, `claude-code`, `codex`, `antigravity`, `kiro`, `opencode`, `t3-code`, `developer-tools`, `workflow`.
