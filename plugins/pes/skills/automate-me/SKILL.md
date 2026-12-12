@@ -20,7 +20,7 @@ Look recursively for `*-mode/SKILL.md` in the project's and the user's skills di
 - Start fresh (rare, ask why before doing it)
 
 Update mode changes the rest of the flow:
-- Step 1 mines only history since the skill was last edited (`git log -1 --format=%cI <path>`).
+- Step 1 mines only history since the skill was last edited (`git log -1 --format=%cI <path>`), or, when the incremental learning loop below is in use, only digests `tools/learn-scan.mjs` extracted since its composite cursor that are not yet in the state's mined ledger. The extraction cursor is `(updated_at, thread_id)`, oldest-first, and advances only over written digests; mining completeness is tracked separately in `mined_digests` (record each digest you actually mine with `learn-scan.mjs mark-mined`), so an interrupted inference run never orphans extracted digests. Never re-mine a digest already in the mined ledger.
 - Step 2 asks what's changed or missing, not what to capture from zero.
 - Step 4 edits the existing file in place. Preserve sections the user hasn't contradicted. Revise ones with new evidence. Add new sections only for genuinely new rules.
 
@@ -81,6 +81,14 @@ Show the draft to the user and take feedback. Expect multiple iterations. Cut ru
 ### 6. Land it
 
 Work in a worktree off main. Commit and open a PR. Don't push to main directly.
+
+## Incremental learning loop (optional, proposal-only)
+
+`tools/learn-scan.mjs` extracts sanitized digests of new/changed threads **locally** (read-only SQLite → disk files, secrets redacted first). Reading those digests afterward is **remote model inference** inside the operator's own T3 session — never describe it as local, and run it only on providers and project scopes the operator authorized in `~/.config/pes/learning.json` (the scanner refuses to run without that config). Before mining any digest, establish this session's provider (for example `t3_thread_configure` with no threadId) and verify it with `learn-scan.mjs check-provider --provider <id>`; if the provider cannot be established or is not authorized, stop (fail closed) and do not mine. Unfinished threads (active runs) are deferred by the scanner without consuming them; shared/private (`guestShare`) threads are excluded. After mining a digest, record it with `learn-scan.mjs mark-mined --file <digest>` so an interrupted inference run resumes from the mined ledger, not from re-extraction.
+
+Findings from a scan go to the proposal queue (`tools/learn-queue.mjs`), never straight into a skill or instruction file. Later verdicts on an accepted proposal append with `learn-queue.mjs evaluate --id <id> --result "..."` without changing its status; evaluators append, they do not rewrite history. Each proposal carries: proposed change, evidence (thread refs), confidence, frequency **and denominator**, overlap with existing functionality, expected benefit, success metric, decision status (proposed/accepted/rejected/deferred/superseded), implementation commit when accepted, and later evaluation results. The queue refuses a repeat of a rejected proposal unless `--new-evidence` cites a thread not already in its evidence. Accepted changes land through the normal git/PR path, so they stay reversible by commit; the queue records which commit implemented each acceptance and what the follow-up evaluation showed (task outcomes and intervention rates, not keyword counts alone).
+
+Hard boundaries: never automatically modify instructions, install skills, resume intentionally interrupted runs, or transmit digests anywhere. Interrupted threads are evidence to read, not work to restart. Scheduling the scan (for example a weekly T3 scheduled task) schedules proposal generation only; applying a proposal always takes the operator's decision.
 
 ## Guardrails
 
