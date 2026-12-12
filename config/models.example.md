@@ -20,4 +20,7 @@ arena runners: <target>, <target>, <target>
 arena cross-judge pool: <target>, <target>
 swarm workers: <providerInstanceId>/<modelId> <optionId>=<value>
 interrogate reviewers: <target>, <target>, <target>
+deliberate participants: <target>, <target>, <target>
+deliberate moderator: <target>, <target>
 session hook: on
+

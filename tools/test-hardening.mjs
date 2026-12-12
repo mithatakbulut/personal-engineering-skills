@@ -40,6 +40,7 @@ import { sheetPath } from "./install/sheet.mjs";
 import { acquireLock } from "./install/lock.mjs";
 import { hookDigest } from "./plugin.mjs";
 import { PRESERVED_FILES, transformText } from "./sync-upstream.mjs";
+import { checkSheet, parseSheet } from "../plugins/pes/skills/pes-setup/scripts/t3-sheet.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const PLUGIN_ROOT = join(ROOT, "plugins", "pes");
@@ -264,6 +265,8 @@ function assertPolicy(pluginRoot) {
   const setup = readFileSync(join(pluginRoot, "skills/pes-setup/SKILL.md"), "utf8");
   assert.match(setup, /Treat `# adaptive routing: on` and one `escalation target:` line as opt-in settings/);
   assert.match(setup, /keep them when present, and never add them during full setup/);
+  assert.match(setup, /^deliberate participants: claudeAgent\/claude-fable-5-2 effort=high/m);
+  assert.match(setup, /^deliberate moderator: claudeAgent\/claude-opus-5-5 effort=high/m);
 
   const stackPlaybook = readFileSync(join(pluginRoot, "skills/pes-mode/playbooks/autopilot-stack.md"), "utf8");
   assert.match(stackPlaybook, /Bounded escalation/);
@@ -551,6 +554,175 @@ test("P0 Validate Before Building: Feature gates implementation until explicit a
   const noBlock = readFileSync(join(PLUGIN_ROOT, "skills/principle-never-block-on-the-human/SKILL.md"), "utf8");
   assert.match(noBlock, /Material product, UX, or user-flow uncertainty is a product-direction gate/);
 });
+
+test("P0 Deliberate: blind reasoning, anonymous critique, and revision run in order on shared evidence", () => {
+  const skill = readFileSync(join(PLUGIN_ROOT, "skills/deliberate/SKILL.md"), "utf8");
+  assert.match(skill, /^name: deliberate$/m);
+  assert.match(skill, /^disable-model-invocation: true$/m);
+  assert.ok(PRESERVED_FILES.includes("plugins/pes/skills/deliberate/SKILL.md"), "deliberate is PES-owned, so a sync preserves it");
+
+  const frame = skill.indexOf("## Phase 1: Frame");
+  const blind = skill.indexOf("## Phase 2: Blind reasoning");
+  const critique = skill.indexOf("## Phase 3: Cross-critique");
+  const rebuttal = skill.indexOf("## Phase 4: Rebuttal and revision");
+  const synthesis = skill.indexOf("## Phase 5: Synthesis");
+  assert.ok(frame >= 0 && frame < blind, "framing precedes blind reasoning");
+  assert.ok(blind < critique, "blind responses exist before critique");
+  assert.ok(critique < rebuttal, "critique precedes rebuttal");
+  assert.ok(rebuttal < synthesis, "revisions precede synthesis");
+
+  for (const rule of [
+    /the parent's recommendation, a summary judgement, or any participant's prior answer/,
+
+    /Every participant receives the same brief in a fresh context/,
+    /Wait for every participant's blind response to be terminal before any critique is distributed/,
+    /You will not be shown other participants' answers, and no preferred conclusion exists/,
+    /anonymized claim packets — labels and claim IDs only, no model names, provider names/,
+    /participants never learn which target wrote which packet/,
+    /Do not rank authors, do not vote/,
+    /No ranking by model reputation, and no vote counts as evidence at any phase/,
+    /references?ring specific claim IDs|For each claim ID: state agreement or disagreement/,
+    /mark exactly one disposition — \*\*retained\*\*, \*\*revised\*\*, \*\*retracted\*\*, or \*\*unresolved\*\*/,
+    /Do not force concessions/,
+    /repeat cycles, circulate each author's \*\*updated\*\* position/,
+    /not the original blind packets/,
+    /using its exact command and output|with its exact command and output/,
+  ]) {
+    assert.match(skill, rule, String(rule));
+  }
+});
+
+test("P0 Deliberate: per-run model, effort, and round overrides resolve or fail before dispatch", () => {
+  const skill = readFileSync(join(PLUGIN_ROOT, "skills/deliberate/SKILL.md"), "utf8");
+  for (const rule of [
+    /gpt-6\.3 Astra medium, antigravity 4 neon medium, opus 5\.5:/,
+    /gpt-6\.3-astra high, gemini-4-neon xhigh, opus-5\.5 high --rounds 3:/,
+    /astra medium, neon medium: Is this architecture overengineered\?/,
+    /\/deliberate Should we replace our current browser harness\?/,
+    /ordinary prose containing commas or colons is never interpreted as model names/,
+    /preserved verbatim, including subsequent colons and punctuation/,
+    /Explicit descriptors \*\*replace\*\* the configured participant list/,
+    /never rewrite the model sheet or any persistent configuration/,
+    /Never silently substitute a different model, provider, or parent target/,
+    /Zero matches is an unavailable target; more than one distinct target is ambiguous/,
+    /never downgrade effort silently|Never silently substitute/,
+    /an integer from 0 to 3\. The default is 2/,
+    /Two to four participants per run/,
+    /must span at least two model families/,
+    /Precedence: explicit per-run model, effort, and round overrides > configured PES defaults > built-in defaults/,
+    /echo the resolved run/,
+  ]) {
+    assert.match(skill, rule, String(rule));
+  }
+  // The question-preservation rule is stated before the round-0 brief that consumes it.
+  assert.ok(skill.indexOf("preserved verbatim") < skill.indexOf("## Phase 2: Blind reasoning"));
+});
+
+test("P0 Deliberate: bounded convergence keeps dissent, surfaces dropouts, and writes nothing", () => {
+  const skill = readFileSync(join(PLUGIN_ROOT, "skills/deliberate/SKILL.md"), "utf8");
+  for (const rule of [
+    /participants × \(1 \+ 2 × rounds\) \+ 1/,
+    /default 2 critique\/rebuttal cycles; per-run `--rounds` up to the hard maximum of 3/,
+    /Do not silently extend the budget/,
+    /A well-supported minority position can prevail/,
+    /consensus alone cannot mark a claim supported/,
+    /an explicit no-consensus outcome when participants' final positions still diverge/,
+    /minority positions preserved/,
+    /Claim ledger|claim ledger/,
+    /statused `supported` without|status \(`supported` \/ `refuted` \/ `unverified` \/ `contested`\)/,
+    /Fewer than two participants remain|below two, stop and report an incomplete debate/,
+    /never a complete debate/,
+    /labelled incomplete coverage/,
+    /Separate fact from inference|Separate fact from inference in every section/,
+    /Do not implement automatically|never implements/,
+    /leaf, read-only/,
+    /inspect only, change no file/,
+    /no production edits, commits, pull requests, merges, deploys, or live-service writes/,
+    /Do not create worktrees simply for discussion/,
+  ]) {
+    assert.match(skill, rule, String(rule));
+  }
+  const convergence = skill.indexOf("## Convergence");
+  const synthesis = skill.indexOf("## Phase 5: Synthesis");
+  assert.ok(convergence > 0 && convergence < synthesis, "stop rules are stated before synthesis consumes them");
+  assert.match(skill, /no materially new objections and no new evidence/);
+  assert.match(skill, /cannot be resolved within scope|unresolvable/);
+});
+
+test("P1 Deliberate: participant and moderator roles validate in the model sheet", () => {
+  const models = JSON.parse(readFileSync(join(PLUGIN_ROOT, "models.json"), "utf8"));
+  const byRole = new Map(models.roles.map((r) => [r.role, r]));
+  assert.deepEqual(byRole.get("deliberate participants"), { role: "deliberate participants", tier: "panel", skill: "deliberate" });
+  assert.deepEqual(byRole.get("deliberate moderator"), { role: "deliberate moderator", tier: "judges", skill: "deliberate" });
+
+  const catalog = {
+
+    providers: [
+      {
+        providerInstanceId: "claudeAgent",
+        canRunChildTask: true,
+        models: [
+          { id: "claude-opus-5-5", options: [{ id: "effort", values: ["low", "medium", "high", "xhigh"] }] },
+          { id: "claude-fable-5-2", options: [{ id: "effort", values: ["low", "medium", "high", "xhigh"] }] },
+        ],
+      },
+      {
+        providerInstanceId: "antigravity",
+        canRunChildTask: true,
+        models: [{ id: "gemini-4-neon", options: [{ id: "thought_level", values: ["low", "medium", "high", "xhigh"] }] }],
+      },
+    ],
+  };
+  const defaults = models.tiers;
+  const ok = [
+    "deliberate participants: claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh",
+    "deliberate moderator: claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh",
+  ].join("\n");
+  assert.deepEqual(checkSheet(parseSheet(ok), { roles: models.roles, defaults, catalog, retired: models.retired }), []);
+
+  // One concrete Claude target plus inherit-parent spans one known family.
+  const oneFamily = "deliberate participants: claudeAgent/claude-opus-5-5 effort=high, inherit-parent";
+  const problems = checkSheet(parseSheet(oneFamily), { roles: models.roles, defaults, catalog, retired: models.retired });
+  assert.ok(problems.some((p) => p.includes("deliberate participants") && p.includes("at least two model families")), problems.join("; "));
+});
+
+test("P1 Deliberate: sync overlays stamp the deliberate roles without upstream drift", () => {
+  const mode = transformText(
+    "- Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.\n",
+    "skills/pes-mode/SKILL.md",
+  );
+  assert.match(mode, /Contested pre-implementation decision → \*\*deliberate\*\*/);
+  assert.match(mode, /never auto-route routine work/);
+
+  const help = transformText(
+    "| Get several attempts at one brief, merged into the best one | [`/arena`](../arena/SKILL.md) |\n",
+    "skills/pes-help/SKILL.md",
+  );
+  assert.match(help, /\[`\/deliberate`\]\(\.\.\/deliberate\/SKILL\.md\)/);
+
+  const setup = transformText(
+    "interrogate reviewers: claudeAgent/claude-fable-5-2 effort=high, claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh\nsession hook: on\n",
+    "skills/pes-setup/SKILL.md",
+  );
+  assert.match(setup, /^deliberate participants: claudeAgent\/claude-fable-5-2 effort=high/m);
+  assert.match(setup, /^deliberate moderator: claudeAgent\/claude-opus-5-5 effort=high/m);
+
+  const modelsIn = JSON.stringify({ tiers: modelsFixtureTiers(), roles: [{ role: "arena runners", tier: "panel", skill: "arena" }] }, null, 2) + "\n";
+  const modelsOut = transformText(modelsIn, "models.json");
+  const parsed = JSON.parse(modelsOut);
+  assert.deepEqual(parsed.roles.at(-2), { role: "deliberate participants", tier: "panel", skill: "deliberate" });
+  assert.deepEqual(parsed.roles.at(-1), { role: "deliberate moderator", tier: "judges", skill: "deliberate" });
+  assert.equal(transformText(modelsOut, "models.json"), modelsOut, "the models.json overlay is idempotent");
+});
+
+function modelsFixtureTiers() {
+  return {
+    default: "claudeAgent/claude-opus-5-5 effort=xhigh",
+    fast: "claudeAgent/claude-opus-5-5 effort=high",
+    panel: ["claudeAgent/claude-fable-5-2 effort=high"],
+    judges: ["claudeAgent/claude-opus-5-5 effort=high"],
+  };
+}
 
 test("P0 Conflict stages: cherry-pick keeps the real base in stage 1", async () => {
   await withTempDir((tmp) => {

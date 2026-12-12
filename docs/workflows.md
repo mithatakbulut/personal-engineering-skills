@@ -36,7 +36,23 @@ Before implementation, `pes-mode` checks for material product, UX, or user-flow 
 
 Clear requirements, routine bug fixes, refactors, infrastructure changes, and backend optimizations skip the gate. UI work with a settled direction, and uncertainty that is purely technical, also skip it. The gate applies once per direction, not to every implementation step.
 
+## Deliberation
+
+`/deliberate` is an opt-in, read-only decision workflow, never an automatic phase. It suits contested architecture, uncertain root causes, major refactors or deletions, security trade-offs, and product direction; routine fixes stay lightweight.
+
+Each run frames one verbatim question with a shared evidence pack, then runs blind independent reasoning (fresh context, no parent conclusion, no other answers), anonymous cross-critique by claim ID, and rebuttal and revision where each author marks claims retained, revised, retracted, or unresolved. Convergence is bounded: two critique/rebuttal cycles by default, at most three, and no silent extension. The moderator synthesizes against the decision criteria and the claim ledger — consensus alone never marks a claim supported, a well-supported minority can prevail, and unresolved dissent is preserved. The output is a decision record to hand to the caller; `/deliberate` never implements it.
+
+Participants and effort can be overridden per run without touching the model sheet:
+
+```text
+/deliberate gpt-6.3-astra medium, gemini-4-neon medium, opus-5.5 high --rounds 3: Should we replace our current browser harness?
+/deliberate Should we replace our current browser harness?
+```
+
+Descriptors resolve against the live catalog. Ambiguous or unavailable targets and unsupported effort fail before dispatch with the candidate options listed; nothing is silently substituted, and the sheet is never rewritten. Two to four participants spanning at least two model families are required. Serial dispatch (`max_active_workers: 1`), leaf read-only workers, and the no-worktree-for-discussion rule are unchanged.
+
 ## Delegation
+
 
 PES delegates implementation, review, and investigation through T3 Code's `delegate_task`.
 

@@ -9,6 +9,7 @@ Tell `pes-mode` your goal and it runs the workflow that fits: reproduce and root
 - Task playbooks for features, bug fixes, refactors, performance work, investigations, prototypes, migrations, and multi-PR delivery.
 - Engineering skills, review skills, formal verification, PR evidence, and 25 one-rule engineering principles.
 - A conditional product-validation gate that prototypes material product, UX, or user-flow uncertainty with mock data and waits for approval; clear and routine work keeps moving.
+- An opt-in `/deliberate` skill that decides contested questions through blind multi-model reasoning, anonymous critique, and revision before implementation.
 - A session-start hook that tells each chat T3 Code starts when to enter `pes-mode`, unless your model sheet turns it off.
 - A model sheet that routes implementation, review, and worker roles to the provider and reasoning level you choose.
 - Local scripts for watching pull requests, checking plans, auditing worktrees, and publishing PR evidence through GitHub's attachment store.
