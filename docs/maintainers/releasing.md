@@ -26,7 +26,7 @@ Before the first public release, the owner must complete these repository action
 - [ ] Inspect the remaining private PR attachments and Actions logs for sensitive information.
 - [ ] Make the repository public.
 - [x] Create the tag `v0.1.0` on the reviewed `main` commit and push it.
-- [ ] Publish release notes from [CHANGELOG.md](../../CHANGELOG.md), titled `v0.2.0: Initial public release`.
+- [ ] Publish release notes from [CHANGELOG.md](../../CHANGELOG.md), titled `v0.3.0`.
 - [ ] Set the repository description: *Structured engineering workflows for AI coding agents — plan, implement, independently review, verify, and deliver software changes.*
 - [ ] Set the homepage to `https://mithatakbulut.com/pes`.
 - [ ] Add topics: `ai-coding-agents`, `code-review`, `claude-code`, `codex`, `antigravity`, `kiro`, `opencode`, `t3-code`, `developer-tools`, `workflow`.

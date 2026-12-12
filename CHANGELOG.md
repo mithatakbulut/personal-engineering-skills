@@ -2,6 +2,32 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, minor versions may change behavior.
 
+## [0.3.0] - Unreleased
+
+Workflow alignment and continuous learning, from mining a month of real multi-project agent work (1,357 threads) and consolidating what the tooling already did well.
+
+### Added
+
+- `babysit-pr` merge-authorized mode: merge/deploy/live-smoke only for PR(s) the user named with explicit in-thread authorization, bound to repo + PR + head SHA (any later push invalidates it), quoted in the first reply. Default stop-at-`PR_READY` unchanged.
+- Continuous workflow learning loop: `tools/learn-scan.mjs` extracts sanitized digests of new/changed threads locally (composite cursor `(updated_at, thread_id)`, oldest-first, advances only over written digests; active threads deferred unconsumed; no model calls), `tools/learn-queue.mjs` persists proposals with evidence, confidence, frequency + denominator, overlap, benefit, success metric, lifecycle status, implementation commit, and append-only evaluations. `automate-me` and `reflect` record into the queue; nothing auto-edits instructions, resumes interrupted runs, or transmits digests.
+- `tools/preflight.mjs`: report-only ambient inventory (disk, worktrees/branch/dirty, GitHub auth, toolchain) so agents check before asking.
+- `tools/scan-secrets.mjs`: deterministic secret-shape scan reporting pattern names only.
+- `tools/janitor-weekly.sh`: report-only weekly wrapper over the existing worktree audit.
+- `arena` advisory variant: read-only jury with generated artifacts and an agreement presentation, no repo writes.
+- `session-pickup` continuation-prompt export output.
+- New `audit` playbook: quantified findings converted to issues.
+- Review-gate waiver path: user-stated waiver scoped to a named PR + head SHA, recorded verbatim in the PR body; never auto-waived.
+
+### Changed
+
+- `pes-mode`: discuss/execute/steer mode naming at entry; generalization sweep before declaring done; status/ETA derived from primary sources; UI evidence attached on the turn that changes a visible surface.
+
+### Known limitations
+
+- Executed-model and token-usage telemetry on delegated runs remains a T3 upstream gap (#54063 filed); effectiveness metrics use thread-outcome markers until then.
+- The learning loop's inference step is remote model inference inside the operator's own authorized T3 sessions, never local; the scanner fails closed without an explicit project/provider authorization config.
+- The Codex marketplace pin expects a `v0.3.0` tag. Create the tag before announcing the release.
+
 ## [0.2.0] - Unreleased
 
 

@@ -1,6 +1,6 @@
 {
   "name": "pes",
-  "version": "0.2.0",
+  "version": "0.3.0",
 
   "description": "Structured engineering workflows for AI coding agents: plan, implement, independently review, verify, and deliver software changes.",
   "license": "MIT",

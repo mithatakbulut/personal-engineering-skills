@@ -1,7 +1,7 @@
 {
   "name": "pes",
   "displayName": "Personal Engineering Skills (PES)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Structured engineering workflows for AI coding agents: plan, implement, independently review, verify, and deliver software changes.",
   "author": {
     "name": "PES Maintainers",
