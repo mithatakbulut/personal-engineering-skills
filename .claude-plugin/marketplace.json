@@ -10,7 +10,7 @@
       "name": "pes",
       "source": "./plugins/pes",
       "description": "Structured engineering workflows for AI coding agents: plan, implement, independently review, verify, and deliver software changes.",
-      "version": "0.2.0"
+      "version": "0.3.0"
     }
   ]
 }
