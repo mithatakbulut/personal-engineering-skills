@@ -25,7 +25,6 @@
     { "role": "deliberate participants", "tier": "panel", "skill": "deliberate" },
     { "role": "deliberate moderator", "tier": "judges", "skill": "deliberate" }
   ],
-
   "retired": [
     "how explorer",
     "how explainer",

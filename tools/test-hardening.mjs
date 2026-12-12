@@ -707,22 +707,24 @@ test("P1 Deliberate: sync overlays stamp the deliberate roles without upstream d
   assert.match(setup, /^deliberate participants: claudeAgent\/claude-fable-5-2 effort=high/m);
   assert.match(setup, /^deliberate moderator: claudeAgent\/claude-opus-5-5 effort=high/m);
 
-  const modelsIn = JSON.stringify({ tiers: modelsFixtureTiers(), roles: [{ role: "arena runners", tier: "panel", skill: "arena" }] }, null, 2) + "\n";
+  const modelsIn = [
+    "{",
+    '  "tiers": { "default": "claudeAgent/claude-opus-5-5 effort=xhigh" },',
+    '  "roles": [',
+    '    { "role": "arena runners", "tier": "panel", "skill": "arena" },',
+    '    { "role": "interrogate reviewers", "tier": "panel", "skill": "interrogate" }',
+    "  ],",
+    '  "retired": []',
+    "}",
+    "",
+  ].join("\n");
   const modelsOut = transformText(modelsIn, "models.json");
   const parsed = JSON.parse(modelsOut);
   assert.deepEqual(parsed.roles.at(-2), { role: "deliberate participants", tier: "panel", skill: "deliberate" });
   assert.deepEqual(parsed.roles.at(-1), { role: "deliberate moderator", tier: "judges", skill: "deliberate" });
+  assert.match(modelsOut, /^ {4}\{ "role": "deliberate participants", "tier": "panel", "skill": "deliberate" \},$/m);
   assert.equal(transformText(modelsOut, "models.json"), modelsOut, "the models.json overlay is idempotent");
 });
-
-function modelsFixtureTiers() {
-  return {
-    default: "claudeAgent/claude-opus-5-5 effort=xhigh",
-    fast: "claudeAgent/claude-opus-5-5 effort=high",
-    panel: ["claudeAgent/claude-fable-5-2 effort=high"],
-    judges: ["claudeAgent/claude-opus-5-5 effort=high"],
-  };
-}
 
 test("P0 Conflict stages: cherry-pick keeps the real base in stage 1", async () => {
   await withTempDir((tmp) => {

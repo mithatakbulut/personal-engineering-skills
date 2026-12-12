@@ -270,17 +270,16 @@ function applyPesOverlays(out, relPath) {
 
   if (relPath === "models.json") {
     // PES-owned deliberation roles ride the upstream tiers: participants take
-    // the panel tier, the moderator the judges pool. Appended only when absent
-    // so re-running the transform is idempotent.
-    const models = JSON.parse(out);
-    for (const role of [
-      { role: "deliberate participants", tier: "panel", skill: "deliberate" },
-      { role: "deliberate moderator", tier: "judges", skill: "deliberate" },
-    ]) {
-      if (!models.roles.some((r) => r.role === role.role)) models.roles.push(role);
-    }
-    return JSON.stringify(models, null, 2) + "\n";
+    // the panel tier, the moderator the judges pool. Text surgery keeps the
+    // upstream one-role-per-line formatting byte-identical; a re-run is a
+    // no-op, and a missing anchor is caught by REQUIRED_OVERLAYS.
+    if (out.includes('"deliberate participants"')) return out;
+    return out.replace(
+      '    { "role": "interrogate reviewers", "tier": "panel", "skill": "interrogate" }\n  ],',
+      '    { "role": "interrogate reviewers", "tier": "panel", "skill": "interrogate" },\n    { "role": "deliberate participants", "tier": "panel", "skill": "deliberate" },\n    { "role": "deliberate moderator", "tier": "judges", "skill": "deliberate" }\n  ],',
+    );
   }
+
 
   if (relPath === "skills/pes-mode/SKILL.md") {
     out = out.replace(

@@ -20,7 +20,6 @@ The remaining triggers live only here:
 - A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
 - Material product, UX, or user-flow uncertainty before implementation → **Validate Before Building** (`../principle-validate-before-building/SKILL.md`): prototype per `playbooks/prototype.md`, present it, and wait for explicit approval before production code. Skip clear requirements and routine bug fixes, refactors, infrastructure changes, and backend optimizations.
 - Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**. Contested pre-implementation decision → **deliberate** (`../deliberate/SKILL.md`, explicit invocation only; never auto-route routine work).
-
 - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
 - Before commit → `/deslop`. Before review → **no-comments**.
 - Shipping UI / IDE / CLI → the matching control skill. That is the project's verify skill when it has one (`/create-verification-skill` makes one). Otherwise web UIs run through T3's `preview_*` tools, simulators through T3's `device_*` tools, and CLIs and TUIs through their own commands. The evidence is the artifact, such as a `preview_snapshot` saved with `save: true`, a recording, or the real output. Publish it with the **PR visual evidence** skill (`../pr-visual-evidence/SKILL.md`) before **Opening a PR**, or state why no artifact exists.
